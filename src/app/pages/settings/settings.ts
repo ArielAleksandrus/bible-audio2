@@ -17,7 +17,7 @@ import { CatalogService } from '../../services/catalog.service';
 import { AudioDownloaderService } from '../../services/audio-downloader.service';
 import { VoiceDownloadService } from '../../services/voice-download.service';
 import { UiService } from '../../services/ui.service';
-import { Bible } from 'bible-picker';
+import { Bible } from '@arielaleksandrus/bible-picker';
 import type { User } from 'firebase/auth';
 
 import { ConfirmationDialog } from '../../confirmation-dialog/confirmation-dialog';

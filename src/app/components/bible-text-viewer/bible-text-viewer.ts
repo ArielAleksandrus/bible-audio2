@@ -2,7 +2,7 @@ import { Component, ElementRef, Input, OnChanges, Output, EventEmitter, inject }
 import { IonButton, IonButtons, IonIcon, IonTitle, IonToolbar } from '@ionic/angular';
 import { TranslatePipe } from '@ngx-translate/core';
 
-import { BibleBook } from 'bible-picker';
+import { BibleBook } from '@arielaleksandrus/bible-picker';
 import { parseChapter, bookDisplayName, ChapterEntry } from '../../utils/bible-text.util';
 import { FeedbackService } from '../../services/feedback.service';
 

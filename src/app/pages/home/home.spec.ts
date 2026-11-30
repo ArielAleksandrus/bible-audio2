@@ -6,7 +6,7 @@ import { AudioService } from '../../services/audio.service';
 import { AudioDownloaderService } from '../../services/audio-downloader.service';
 import { BibleService } from '../../services/bible.service';
 import { PreferencesService } from '../../services/preferences.service';
-import { Bible } from 'bible-picker';
+import { Bible } from '@arielaleksandrus/bible-picker';
 import { VoiceDownloadService } from '../../services/voice-download.service';
 
 describe('Home', () => {

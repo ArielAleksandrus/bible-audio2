@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ModalController } from '@ionic/angular';
-import { Bible } from 'bible-picker';
+import { Bible } from '@arielaleksandrus/bible-picker';
 
 import { VoiceDownloadService } from './voice-download.service';
 import { BibleService } from './bible.service';

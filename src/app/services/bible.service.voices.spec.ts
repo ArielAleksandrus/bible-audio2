@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { Bible } from 'bible-picker';
+import { Bible } from '@arielaleksandrus/bible-picker';
 
 import { BibleService } from './bible.service';
 import { AudioDownloaderService } from './audio-downloader.service';

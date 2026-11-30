@@ -13,7 +13,7 @@ import { BibleService, BookDownloadStatus } from '../../services/bible.service';
 import { AvailableSpace } from '../../storage/my-db';
 import { Track } from '../../models/track';
 
-import { BiblePicker, Bible, BibleBook, BibleSelection, OverridableCSS as BibleCSS } from 'bible-picker';
+import { BiblePicker, Bible, BibleBook, BibleSelection, OverridableCSS as BibleCSS } from '@arielaleksandrus/bible-picker';
 
 import { LanguageSelectorDialog } from '../../language-selector-dialog/language-selector-dialog';
 import { BibleTextViewer } from '../../components/bible-text-viewer/bible-text-viewer';

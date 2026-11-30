@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { Track } from '../models/track';
-import { Bible, BibleBook } from 'bible-picker';
+import { Bible, BibleBook } from '@arielaleksandrus/bible-picker';
 import { Plan, DailyGoal, ReadingPortion } from "../models/plan";
 import { AudioDownloaderService, BulkDownloadStrings, DownloadProgress } from './audio-downloader.service';
 import { WakeLockService } from './wake-lock.service';

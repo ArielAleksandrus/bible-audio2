@@ -25,7 +25,7 @@ import { Plan, DailyGoal } from '../../models/plan';
 import { Track } from '../../models/track';
 import { SamplePlan } from '../../data/my-plans';
 
-import { Bible } from 'bible-picker';
+import { Bible } from '@arielaleksandrus/bible-picker';
 
 import { ConfirmationDialog } from '../../confirmation-dialog/confirmation-dialog';
 

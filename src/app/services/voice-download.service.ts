@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { Bible } from 'bible-picker';
+import { Bible } from '@arielaleksandrus/bible-picker';
 
 import { catalogEntry, narratorChoices } from '../data/bible-catalog';
 import { NarratorChoiceDialog } from '../narrator-choice-dialog/narrator-choice-dialog';
