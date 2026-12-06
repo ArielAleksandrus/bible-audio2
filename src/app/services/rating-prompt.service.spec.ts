@@ -36,7 +36,8 @@ describe('RatingPromptService', () => {
     const service = TestBed.inject(RatingPromptService);
     const analytics = TestBed.inject(AnalyticsService);
     const event = vi.spyOn(analytics, 'event');
-    service.platform = 'ios';
+    service.platform = 'android';
+    service.systemReview = vi.fn().mockResolvedValue(undefined);
     service.openStore = vi.fn();
     service.listen();
     return { service, analytics, event };
@@ -68,7 +69,7 @@ describe('RatingPromptService', () => {
     vi.advanceTimersByTime(DAY);
     role = 'rate';
     await service.ask();
-    expect(service.openStore).toHaveBeenCalledWith('https://apps.apple.com/app/id6832831597?action=write-review');
+    expect(service.openStore).toHaveBeenCalledWith('market://details?id=live.nlabs.biblia');
     expect(event).toHaveBeenCalledWith('rating', { action: 'shown' });
     expect(event).toHaveBeenCalledWith('rating', { action: 'rate' });
     expect(service.due(Date.now() + 365 * DAY)).toBe(false);
@@ -100,5 +101,19 @@ describe('RatingPromptService', () => {
     service.platform = 'web';
     await service.ask();
     expect(created.length).toBe(0);
+  });
+
+  it('iOS: requests the system sheet with no dialog of ours, and again ~4 months later', async () => {
+    const { service, analytics, event } = setup();
+    service.platform = 'ios';
+    analytics.chapterCompleted$.next(track);
+    vi.advanceTimersByTime(DAY);
+    await service.ask();
+    expect(created.length).toBe(0);
+    expect(service.systemReview).toHaveBeenCalledTimes(1);
+    expect(service.openStore).not.toHaveBeenCalled();
+    expect(event).toHaveBeenCalledWith('rating', { action: 'system' });
+    expect(service.due(Date.now() + 31 * DAY)).toBe(false);
+    expect(service.due(Date.now() + 121 * DAY)).toBe(true);
   });
 });

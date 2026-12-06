@@ -1,4 +1,6 @@
 import { Injectable, InjectionToken, inject } from '@angular/core';
+import { Capacitor } from '@capacitor/core';
+import { InAppReview } from '@capacitor-community/in-app-review';
 import { AlertController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 
@@ -9,6 +11,8 @@ import { AudioService } from './audio.service';
 const KEY = 'ratingPrompt';
 /** "Not now" asks again after this long. */
 const LATER_MS = 30 * 24 * 60 * 60 * 1000;
+/** iOS: the system sheet shows at most 3 times a year, so ask it again only after ~4 months. */
+const IOS_AGAIN_MS = 120 * 24 * 60 * 60 * 1000;
 /** Lets the app settle (splash, first screen, notices) before asking. */
 const DELAY_MS = 4000;
 
@@ -34,26 +38,26 @@ interface RatingState {
 }
 
 /**
- * Whether to ask at all; tests swap it. Android only for now: Google Play
- * allows an app's own dialog leading to its store page, but App Store
- * guideline 5.6.1 accepts only the system review sheet
- * (SKStoreReviewController), which needs a native plugin — a store build.
- * When that build comes, turn iOS on here and call the plugin instead of the
- * link.
+ * Whether to ask at all; tests swap it. Android: our own dialog leading to
+ * the store page (Google Play allows it). iOS: only in builds that carry the
+ * in-app review plugin (3.4.0 on), because App Store guideline 5.6.1 accepts
+ * only the system review sheet (SKStoreReviewController); older iOS builds
+ * that get this code over the air never ask. The web app has no store.
  */
 export const RATING_PROMPT_ENABLED = new InjectionToken<boolean>('RATING_PROMPT_ENABLED', {
   providedIn: 'root',
-  factory: () => isNativeApp() && nativePlatform() === 'android',
+  factory: () => isNativeApp() && (nativePlatform() === 'android'
+    || (nativePlatform() === 'ios' && Capacitor.isPluginAvailable('InAppReview'))),
 });
 
 /**
- * Asks for a store review, in the Android app for now (see
- * RATING_PROMPT_ENABLED; the web app has no store).
+ * Asks for a store review in the apps (see RATING_PROMPT_ENABLED).
  * Once someone has heard a whole chapter, the next time they open the app
  * (or come back to it after a while) a dialog asks them to rate it:
  * "Rate now" opens the store, "Not now" asks again a month later, "Don't ask
- * again" is final. Never while something is playing, never over another
- * dialog. Every answer goes to the statistics (`rating` event).
+ * again" is final. On iOS there is no dialog of ours: the system sheet is
+ * requested directly (Apple decides whether it shows) and again ~4 months
+ * later. Never while something is playing, never over another dialog. Every answer goes to the statistics (`rating` event).
  */
 @Injectable({ providedIn: 'root' })
 export class RatingPromptService {
@@ -66,6 +70,7 @@ export class RatingPromptService {
 
   /** Store opener and platform; tests swap them. */
   openStore = (url: string) => { window.location.href = url; };
+  systemReview = () => InAppReview.requestReview();
   platform = nativePlatform();
 
   listen(): void {
@@ -86,7 +91,8 @@ export class RatingPromptService {
   due(now: number): boolean {
     const state = this.read();
     if (state.done || !state.heardAt || state.heardAt >= now) return false;
-    return !state.laterAt || now - state.laterAt >= LATER_MS;
+    const wait = this.platform === 'ios' ? IOS_AGAIN_MS : LATER_MS;
+    return !state.laterAt || now - state.laterAt >= wait;
   }
 
   async ask(): Promise<void> {
@@ -96,6 +102,13 @@ export class RatingPromptService {
     if (document.querySelector('ion-alert, ion-modal, ion-action-sheet, ion-picker')) return;
     this.showing = true;
     try {
+      if (platform === 'ios') {
+        // App Store 5.6.1: the system sheet only, with no question of ours before it.
+        this.write({ ...this.read(), laterAt: Date.now() });
+        await this.systemReview();
+        this.analytics.event('rating', { action: 'system' });
+        return;
+      }
       const store = STORE_NAMES[platform];
       const alert = await this.alerts.create({
         header: this.translate.instant('rating_prompt.header'),
