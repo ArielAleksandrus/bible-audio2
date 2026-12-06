@@ -81,7 +81,7 @@ Já pronto e conferido:
 
 Falta:
 
-- [ ] **Atualizar os formulários de privacidade das lojas antes de liberar a 3.4.0.** A política de privacidade do branch já foi atualizada.
+- [x] **Formulários de privacidade das lojas** preenchidos pelo Ariel em 2026-12-06 (Google Play e App Store). O `PrivacyInfo.xcprivacy` foi acertado para bater com a App Store. A política de privacidade do branch já foi atualizada.
   - Google Play (Segurança dos dados):
     - Atividade no app (interações), para análise.
     - ID do dispositivo: é o id aleatório da instalação, para análise.
@@ -95,6 +95,7 @@ Falta:
     - Conteúdo do usuário (suporte ao cliente).
     - Tudo "não vinculado à identidade" e "sem rastreamento".
 - [x] **Servidor do nLabs: Brasil.** O Registro.br dá o IP 191.252.220.183 à Locaweb (BR), e a máquina é uma VM Xen no fuso de São Paulo. A política está certa.
-- [ ] **Juntar `analytics-avaliacao-relatos` ao `master`.** Isso publica na Vercel e manda a 3.4.0 pelo ar para os apps. Revisar antes pelo PR: https://github.com/ArielAleksandrus/bible-audio2/pull/new/analytics-avaliacao-relatos
+- [x] **3.4.0 no `master`** em 2026-12-06 (a19d467, Vercel ok). Política nova no ar; nginx do admin.biblia sem log de acesso (sem IP). Antes: Isso publica na Vercel e manda a 3.4.0 pelo ar para os apps. Revisar antes pelo PR: https://github.com/ArielAleksandrus/bible-audio2/pull/new/analytics-avaliacao-relatos
 - [ ] Depois de publicar, confirmar no painel que chegam aparelhos, eventos e o sinal de "usando agora".
-- [ ] **Próximo build das lojas:** ligar o pedido de avaliação no iOS com a caixa nativa (`SKStoreReviewController`, via plugin). A regra 5.6.1 da App Store não aceita outra forma, então hoje o pedido só aparece no Android.
+- [x] Pedido de avaliação no iOS com a caixa do sistema (`@capacitor-community/in-app-review`, 37d2fc1). Só vale nos builds que têm o plugin.
+- [ ] **Build iOS 3.4.0 no Codemagic** (botão "Start new build", workflow iOS) e enviar para revisão na versão 3.4.0 que a App Store pediu. Android não precisa de build.
