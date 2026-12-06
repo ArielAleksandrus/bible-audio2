@@ -34,7 +34,7 @@ local `assets/text/es-otb.json`, já revisado e sem as cópias da RVR, e publica
 O fr-FR já foi revisado. A ordem sugerida para os próximos:
 
 - [x] de-DE (2026-12-06, fork da83ebb8: 137 versículos, Jr 47:2–7 e Jr 51 retraduzidos, numeração 1 Sm 20 / 1 Rs 22 / 2 Co 13)
-- [ ] it-IT
+- [x] it-IT (2026-12-06, 07650be8: 132 versículos, Jr 47:2–7 e 51 retraduzidos, numeração igual ao en-GB)
 - [ ] ru-RU
 - [ ] ko-KR
 - [ ] id-ID
