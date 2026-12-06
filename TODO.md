@@ -51,7 +51,7 @@ O fr-FR já foi revisado. A ordem sugerida para os próximos:
 - [x] ml-IN (2026-12-06: 328 versículos, ~120 com trechos em outras línguas; PR #23)
 - [x] so-SO (2026-12-06: 326 versículos, "Eebbe Eebbe" → "Rabbiga Ilaaha ah"; PR #24)
 - [x] sw-TZ (2026-12-06: 192 versículos, Sl 37:28 com sentido invertido; PR #25)
-- [ ] hi-IN (em revisão em 2026-12-06, 6 agentes; por último: Gênesis, Levítico e Números estão resumidos e com versículos desalinhados, o que pede uma revisão mais profunda)
+- [x] hi-IN (2026-12-06: 1.223 versículos; Levítico e Números refeitos, Êx 30 realinhado, "भगवान" trocado; PR #26)
 
 Método usado no francês, que custou cerca de 270 mil tokens:
 
