@@ -98,4 +98,5 @@ Falta:
 - [x] **3.4.0 no `master`** em 2026-12-06 (a19d467, Vercel ok). Política nova no ar; nginx do admin.biblia sem log de acesso (sem IP). Antes: Isso publica na Vercel e manda a 3.4.0 pelo ar para os apps. Revisar antes pelo PR: https://github.com/ArielAleksandrus/bible-audio2/pull/new/analytics-avaliacao-relatos
 - [ ] Depois de publicar, confirmar no painel que chegam aparelhos, eventos e o sinal de "usando agora".
 - [x] Pedido de avaliação no iOS com a caixa do sistema (`@capacitor-community/in-app-review`, 37d2fc1). Só vale nos builds que têm o plugin.
-- [ ] **Build iOS 3.4.0 no Codemagic** (botão "Start new build", workflow iOS) e enviar para revisão na versão 3.4.0 que a App Store pediu. Android não precisa de build.
+- [x] **iOS 3.4.0** (build 1) enviado para revisão em 2026-12-06 pela API (`scripts/lojas.py apple publicar 3.4.0`), com publicação automática depois da aprovação.
+- [ ] **Android 3.4.0** (versionCode 14) está em rascunho na faixa de produção da Play: liberar no Play Console.
