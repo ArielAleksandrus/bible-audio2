@@ -25,14 +25,15 @@ local `assets/text/es-otb.json`, já revisado e sem as cópias da RVR, e publica
 - Fork: commit a1baa722 aplica os 87 versículos narrados. Agora fork = texto local = áudio.
 - O `docs/es-renarrate-chapters.json` ficou sem uso.
 
-- [ ] Subir `assets/text/es-otb.json` (o narrado) ao R2 no lugar do que subiu hoje e passar o `textRev` do `es` para 3.
-  Espera o ok do Ariel, porque sobrescreve o arquivo no R2.
+- [x] O texto narrado de es e en subiu ao R2 com `textRev` 3 nos dois, com o ok do Ariel, em 2026-12-06. O en também estava
+  sem 9 correções (1 Sm 4:3, 12:9, 25:38…). O áudio en já estava certo. Cópia do que estava antes:
+  `assets/text/bak/2026-12-06-r2-antes-textrev3/`.
 
 ## 2. Revisar os outros idiomas do fork
 
 O fr-FR já foi revisado. A ordem sugerida para os próximos:
 
-- [ ] de-DE
+- [x] de-DE (2026-12-06, fork da83ebb8: 137 versículos, Jr 47:2–7 e Jr 51 retraduzidos, numeração 1 Sm 20 / 1 Rs 22 / 2 Co 13)
 - [ ] it-IT
 - [ ] ru-RU
 - [ ] ko-KR
@@ -62,7 +63,7 @@ Método usado no francês, que custou cerca de 270 mil tokens:
 
 ## 3. Decisões pendentes
 
-- [ ] **1 Jo 5:7–8:** manter ou não o trecho "[no céu: o Pai, a Palavra e o Espírito Santo…]", conhecido como *Comma Johanneum*. Hoje ele está entre colchetes em en, pt, ja, zh e fr.
+- [x] **1 Jo 5:7–8:** decidido em 2026-12-06: fica entre colchetes, como está. manter ou não o trecho "[no céu: o Pai, a Palavra e o Espírito Santo…]", conhecido como *Comma Johanneum*. Hoje ele está entre colchetes em en, pt, ja, zh e fr.
 - [x] **1 Sm 20:30 em francês:** voltou à forma literal "la honte de la nudité de ta mère" (não era erro). Fork 3fe56b20.
 - [ ] **App:** quem já baixou uma Bíblia só recebe o texto novo se o `textRev` subir. Lembrar disso sempre que o texto de algum idioma for corrigido no R2.
 
