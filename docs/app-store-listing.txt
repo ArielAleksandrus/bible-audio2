@@ -18,8 +18,8 @@ Ouça a Bíblia sem internet, com a tela bloqueada e pelos botões do carro. Pla
 Palavras-chave:
 sagrada,escritura,evangelho,jesus,deus,salmos,versículo,devocional,leitura,plano,oração,cristão
 
-Novidades (3.3.1):
-Na primeira abertura, o app mostra os idiomas já narrados. Capítulos baixados continuam sendo atualizados quando a narração é revisada.
+Novidades (3.4.0):
+Novo: relate uma falha ou envie sua opinião direto do player ou do texto do capítulo. Também corrigimos alguns versículos do texto em inglês e em espanhol.
 
 Descrição:
 Bíblia Narrada é um app para ouvir a Bíblia em áudio, onde você estiver — mesmo sem internet, com a tela bloqueada ou dirigindo.
@@ -77,8 +77,8 @@ Listen to the Bible offline, with the screen locked and from your car controls. 
 Palavras-chave:
 holy,scripture,gospel,jesus,god,psalms,verse,devotional,reading,plan,prayer,christian,listen,daily
 
-Novidades (3.3.1):
-On first open, the app shows the languages that are already narrated. Downloaded chapters still update when a narration is revised.
+Novidades (3.4.0):
+New: report a problem or send feedback right from the player or the chapter text. We also fixed a few verses in the English and Spanish text.
 
 Descrição:
 Narrated Bible is an app for listening to the Bible wherever you are — even without internet, with the screen locked, or while driving.
@@ -136,8 +136,8 @@ Escucha la Biblia sin internet, con la pantalla bloqueada y desde los botones de
 Palavras-chave:
 santa,escritura,evangelio,jesus,dios,salmos,versículo,devocional,lectura,plan,oración,cristiano,oír
 
-Novidades (3.3.1):
-Al abrir por primera vez, la app muestra los idiomas ya narrados. Los capítulos descargados se siguen actualizando cuando se revisa la narración.
+Novidades (3.4.0):
+Nuevo: reporta un fallo o envía tus comentarios desde el reproductor o el texto del capítulo. También corregimos algunos versículos del texto en español y en inglés.
 
 Descrição:
 Biblia Narrada es una app para escuchar la Biblia en audio donde estés — incluso sin internet, con la pantalla bloqueada o mientras manejas.
@@ -195,8 +195,8 @@ Texto promocional:
 Palavras-chave:
 圣经,和合本,福音,耶稣,上帝,诗篇,经文,灵修,读经,计划,祷告,基督徒,有声书,每日
 
-Novidades (3.3.1):
-首次打开时，应用会显示已经录好的语言。已下载的章节在朗读修订后仍会自动更新。
+Novidades (3.4.0):
+新功能：可以直接在播放器或章节文本中报告问题或发送反馈。我们还修正了英文和西班牙文文本中的部分经文。
 
 Descrição:
 有声圣经是一款随时随地收听圣经音频的应用——即使没有网络、锁屏或正在开车也可以。
@@ -254,8 +254,8 @@ Texto promocional:
 Palavras-chave:
 聖書,バイブル,福音,イエス,神,詩篇,みことば,デボーション,通読,プラン,祈り,クリスチャン,朗読
 
-Novidades (3.3.1):
-初回起動時に、用意できている朗読の言語が表示されます。ダウンロード済みの章は、朗読の改訂後も自動で更新されます。
+Novidades (3.4.0):
+新機能：プレーヤーや章の本文から、不具合の報告やご意見の送信ができるようになりました。英語とスペイン語の本文の一部の節も修正しました。
 
 Descrição:
 朗読聖書は、どこにいても聖書の朗読を聴けるアプリです。インターネットがなくても、画面がロックされていても、運転中でも聴くことができます。
