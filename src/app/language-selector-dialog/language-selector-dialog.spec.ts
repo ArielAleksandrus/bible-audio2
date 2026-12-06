@@ -89,4 +89,48 @@ describe('LanguageSelectorDialog', () => {
     component.chooseLanguage(component.options[0]);
     expect(modal.dismiss).toHaveBeenCalledWith('pt-otb', 'selected');
   });
+
+  describe('switch mode (Settings)', () => {
+    async function openSwitch(downloaded: string[], current?: string) {
+      await TestBed.configureTestingModule({
+        imports: [LanguageSelectorDialog],
+        providers: [
+          { provide: ModalController, useValue: modal },
+          { provide: CatalogService, useValue: { whenReady: () => ready, changed$ } },
+        ],
+      }).compileComponents();
+      fixture = TestBed.createComponent(LanguageSelectorDialog);
+      component = fixture.componentInstance;
+      component.downloaded = downloaded;
+      component.current = current;
+      component.switchTexts = { title: 'Switch', downloaded: 'Downloaded', available: 'Available', cancel: 'Cancel' };
+      resolveReady();
+      await fixture.whenStable();
+    }
+
+    it('lists the downloaded Bibles apart and the others by name', async () => {
+      await openSwitch(['pt-ara', 'ja-jcb'], 'pt-ara');
+      expect(component.saved.map(s => s.key)).toEqual(['pt-ara', 'ja-jcb']);
+      const names = component.options.map(o => o.name);
+      expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+      expect(names).not.toContain('Português');
+      expect(names).not.toContain('日本語');
+      expect(names).toContain('English');
+    });
+
+    it('keeps a language among the available while one of its versions is not downloaded', async () => {
+      setCatalog([...FIVE_LICENSED, otb]);
+      await openSwitch(['pt-ara'], 'pt-ara');
+      const pt = component.options.find(o => o.lang === 'pt');
+      expect(pt?.versions.map(v => v.version)).toEqual(['otb']);
+    });
+
+    it('switches back to a downloaded Bible in one tap, and closes without choosing on cancel', async () => {
+      await openSwitch(['pt-ara', 'en-niv'], 'pt-ara');
+      component.select(component.saved[1].entry);
+      expect(modal.dismiss).toHaveBeenCalledWith('en-niv', 'selected');
+      component.cancel();
+      expect(modal.dismiss).toHaveBeenCalledWith(undefined, 'cancel');
+    });
+  });
 });

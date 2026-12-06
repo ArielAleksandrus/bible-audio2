@@ -191,13 +191,17 @@
         <p class="language-info">
           {{ 'settings.language.current' | translate }}: <strong>{{ currentLanguageName }}</strong>
         </p>
-        <ion-button color="secondary" (click)="resetLanguage()">
-          <ion-icon slot="start" name="refresh-outline"></ion-icon>
-          {{ 'settings.language.reset_button' | translate }}
+        <ion-button color="secondary" [disabled]="switchingLanguage" (click)="switchLanguage()">
+          @if (switchingLanguage) {
+            <ion-spinner slot="start" name="crescent"></ion-spinner>
+          } @else {
+            <ion-icon slot="start" name="swap-horizontal-outline"></ion-icon>
+          }
+          {{ 'settings.language.switch_button' | translate }}
         </ion-button>
         <p class="language-note">
           <ion-icon class="note-icon" name="information-circle-outline"></ion-icon>
-          {{ 'settings.language.reset_note' | translate }}
+          {{ 'settings.language.switch_note' | translate }}
         </p>
       </ion-card-content>
     </ion-card>

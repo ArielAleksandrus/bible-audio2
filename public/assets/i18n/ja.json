@@ -123,8 +123,12 @@
     "language": {
       "title": "言語",
       "current": "現在の言語",
-      "reset_button": "言語をリセット",
-      "reset_note": "次回アプリ起動時に、言語選択画面が再び表示されます。"
+      "switch_button": "言語を切り替える",
+      "switch_note": "ダウンロード済みの言語は端末に残るので、すぐに切り替えて戻れます。",
+      "switch_title": "聖書の言語を切り替える",
+      "downloaded": "ダウンロード済み",
+      "available": "利用できる言語",
+      "cancel": "キャンセル"
     },
     "account": {
       "title": "アカウントと同期",

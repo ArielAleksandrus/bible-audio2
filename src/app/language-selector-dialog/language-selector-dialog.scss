@@ -15,3 +15,22 @@
   margin-top: 16px;
   color: var(--ion-color-medium-shade);
 }
+
+.section {
+  margin: 12px 0 4px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  color: var(--ion-color-medium-shade);
+}
+
+.version {
+  font-size: 0.8rem;
+  color: var(--ion-color-medium-shade);
+}
+
+// Switch mode: the available list scrolls on its own, the downloaded ones stay in view.
+.scroll {
+  max-height: 40vh;
+  overflow-y: auto;
+}
