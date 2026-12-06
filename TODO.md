@@ -33,24 +33,25 @@ local `assets/text/es-otb.json`, já revisado e sem as cópias da RVR, e publica
 
 O fr-FR já foi revisado. A ordem sugerida para os próximos:
 
-- [x] de-DE (2026-12-06, fork da83ebb8: 137 versículos, Jr 47:2–7 e Jr 51 retraduzidos, numeração 1 Sm 20 / 1 Rs 22 / 2 Co 13)
-- [x] it-IT (2026-12-06, 07650be8: 132 versículos, Jr 47:2–7 e 51 retraduzidos, numeração igual ao en-GB)
-- [x] ru-RU (2026-12-06, b0c210ac: 156 versículos, Jr 47:2–7 e 51 retraduzidos, Sl 19/20/100/128 com número de capítulo certo)
+- [x] fr-FR (PR #8)
+- [x] de-DE (2026-12-06, PR #9, fork da83ebb8: 137 versículos, Jr 47:2–7 e Jr 51 retraduzidos, numeração 1 Sm 20 / 1 Rs 22 / 2 Co 13)
+- [x] it-IT (2026-12-06, 07650be8: 132 versículos, PR #10, Jr 47:2–7 e 51 retraduzidos, numeração igual ao en-GB)
+- [x] ru-RU (2026-12-06, b0c210ac: 156 versículos, PR #11, Jr 47:2–7 e 51 retraduzidos, Sl 19/20/100/128 com número de capítulo certo)
 - [x] ko-KR (2026-12-06, 0f598e30: 146 versículos; PR #12)
 - [x] id-ID (2026-12-06, a4f0c71c: 140 versículos; PR #13)
 - [x] nl-NL (2026-12-06, 6bf2bb44: 144 versículos; PR #14)
-- [ ] sv-SE
-- [ ] da-DK
-- [ ] nb-NO
-- [ ] fi-FI
-- [ ] is-IS
-- [ ] ar-EG
-- [ ] fa-IR
-- [ ] he-IL
-- [ ] ml-IN
-- [ ] so-SO
-- [ ] sw-TZ
-- [ ] hi-IN (por último: Gênesis, Levítico e Números estão resumidos e com versículos desalinhados, o que pede uma revisão mais profunda)
+- [x] sv-SE (2026-12-06: 150 versículos; PR #15)
+- [x] da-DK (2026-12-06: 152 versículos; PR #16)
+- [x] nb-NO (2026-12-06: 165 versículos; PR #17)
+- [x] fi-FI (2026-12-06: 138 versículos; PR #18)
+- [x] is-IS (2026-12-06: 223 versículos; PR #19)
+- [x] ar-EG (2026-12-06: 171 versículos + "إله" (um deus) → "الله" (Deus) em ~1.800 versículos, ex. Jo 1:1; PR #20)
+- [x] fa-IR (2026-12-06: 153 versículos; PR #21)
+- [x] he-IL (2026-12-06: 180 versículos, Nm 6 com o nome do Senhor de volta; PR #22)
+- [x] ml-IN (2026-12-06: 328 versículos, ~120 com trechos em outras línguas; PR #23)
+- [x] so-SO (2026-12-06: 326 versículos, "Eebbe Eebbe" → "Rabbiga Ilaaha ah"; PR #24)
+- [x] sw-TZ (2026-12-06: 192 versículos, Sl 37:28 com sentido invertido; PR #25)
+- [ ] hi-IN (em revisão em 2026-12-06, 6 agentes; por último: Gênesis, Levítico e Números estão resumidos e com versículos desalinhados, o que pede uma revisão mais profunda)
 
 Método usado no francês, que custou cerca de 270 mil tokens:
 
