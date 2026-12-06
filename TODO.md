@@ -20,12 +20,10 @@ Em 2026-12-06 o arquivo `jsons/es-otb.json` do R2 foi substituído pelo texto re
 - O `textRev` do `es` no `catalog.json` **não** foi alterado e continua em 2. Por isso, aparelhos que já tinham o espanhol continuam com o texto antigo.
 - Quem baixar o espanhol agora recebe o texto novo **com o áudio antigo**.
 - O texto mudou em **1.083 dos 1.189 capítulos**, cerca de 3,5 milhões de caracteres. A lista está em `docs/es-renarrate-chapters.json`: são 33 livros inteiros, mais capítulos avulsos.
-- O arquivo antigo do R2 está salvo só no notebook, em `~/Codigos/BibleProjects/r2-upload/es-otb.backup-2026-12-06.json`.
 
-Escolher um caminho:
+Próximo passo: regravar o áudio do espanhol.
 
-- [ ] **A)** Voltar o texto antigo no R2 até o áudio novo ficar pronto. Usar o backup acima e enviar com o mesmo comando do item 1.4 abaixo.
-- [ ] **B)** Regravar o áudio do espanhol:
+- [ ] Regravar o áudio do espanhol:
   1. Usar o mesmo script, voz e modelo do Fish Audio que geraram o áudio do pt (vozes `ariel` e `lucas`) e o do es (voz `narrador`). Esse script não está no notebook.
   2. Seguir o mesmo formato do áudio atual:
      - gerar `.m4a` (Opus) e `.mp3`, lado a lado;
