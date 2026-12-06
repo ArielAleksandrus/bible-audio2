@@ -99,4 +99,4 @@ Falta:
 - [ ] Depois de publicar, confirmar no painel que chegam aparelhos, eventos e o sinal de "usando agora".
 - [x] Pedido de avaliação no iOS com a caixa do sistema (`@capacitor-community/in-app-review`, 37d2fc1). Só vale nos builds que têm o plugin.
 - [x] **iOS 3.4.0** (build 1) enviado para revisão em 2026-12-06 pela API (`scripts/lojas.py apple publicar 3.4.0`), com publicação automática depois da aprovação.
-- [ ] **Android 3.4.0** (versionCode 14) está em rascunho na faixa de produção da Play: liberar no Play Console.
+- [x] **Android 3.4.0** (versionCode 14) liberado em produção pelo Ariel em 2026-12-06 (em revisão na Google).
