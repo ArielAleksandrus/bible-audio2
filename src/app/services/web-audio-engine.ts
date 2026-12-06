@@ -717,7 +717,7 @@ export class WebAudioEngine implements AudioEngine {
       const endedTrack = this.currentTrack$.value;
       if (endedTrack) {
         this.trackEndedSource.next(endedTrack);
-        this.analytics.chapterCompleted(endedTrack.book, endedTrack.chapter);
+        this.analytics.chapterCompleted(endedTrack);
       }
       this.isPlaying$.next(false);
       this.autoAdvance = false;
@@ -736,7 +736,7 @@ export class WebAudioEngine implements AudioEngine {
 
     if (endedTrack) {
       this.trackEndedSource.next(endedTrack);
-      this.analytics.chapterCompleted(endedTrack.book, endedTrack.chapter);
+      this.analytics.chapterCompleted(endedTrack);
     }
   }
 

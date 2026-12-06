@@ -54,13 +54,24 @@ interface AudioAppDB extends DBSchema {
       count: number;
     };
   };
+  /** Usage events waiting to go to our own statistics server (AnalyticsService). */
+  events_queue: {
+    key: number;
+    value: {
+      id?: number;
+      eid: string;
+      name: string;
+      ts: number;
+      props: Record<string, unknown>;
+    };
+  };
 }
 
 const DB_NAME = 'audio-db';
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 
 // Lista de stores com tipo literal (as const) para satisfazer o TypeScript
-const STORE_NAMES = ['files', 'plans', 'bibles', 'analytics_queue', 'plan_completions'] as const;
+const STORE_NAMES = ['files', 'plans', 'bibles', 'analytics_queue', 'plan_completions', 'events_queue'] as const;
 type StoreName = (typeof STORE_NAMES)[number]; // "files" | "plans" | "bibles"
 
 export const dbPromise: Promise<IDBPDatabase<AudioAppDB>> = (async () => {
@@ -90,6 +101,9 @@ export const dbPromise: Promise<IDBPDatabase<AudioAppDB>> = (async () => {
         }
         if (oldVersion < 5) {
           db.createObjectStore('plan_completions', { keyPath: 'id' });
+        }
+        if (oldVersion < 6) {
+          db.createObjectStore('events_queue', { keyPath: 'id', autoIncrement: true });
         }
       },
       blocked() {
@@ -159,8 +173,9 @@ async function createFreshDatabase(): Promise<IDBPDatabase<AudioAppDB>> {
 
       db.createObjectStore('analytics_queue', { keyPath: 'id', autoIncrement: true });
       db.createObjectStore('plan_completions', { keyPath: 'id' });
+      db.createObjectStore('events_queue', { keyPath: 'id', autoIncrement: true });
 
-      console.log('Fresh database created (v5)');
+      console.log('Fresh database created (v6)');
     },
   });
 }

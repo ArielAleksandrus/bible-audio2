@@ -5,6 +5,9 @@
       {{ chapters.length > 1 ? (chapters[0] + '-' + chapters[chapters.length - 1]) : chapters[0] }}
     </ion-title>
     <ion-buttons slot="end">
+      <ion-button (click)="report()" [attr.aria-label]="'feedback.button' | translate" [attr.title]="'feedback.button' | translate">
+        <ion-icon slot="icon-only" name="warning-outline"></ion-icon>
+      </ion-button>
       <ion-button (click)="close.emit()" aria-label="Close">
         <ion-icon slot="icon-only" name="close"></ion-icon>
       </ion-button>

@@ -4,6 +4,9 @@ export const environment = {
 	appVersion: require('../../package.json').version,
 	// GA4 Measurement ID (e.g. "G-XXXXXXXXXX"). Leave empty to disable analytics.
 	gaMeasurementId: 'G-S45D0H9W7B',
+	// Our own usage statistics (repo analytics-bible-audio2, panel at
+	// admin.biblia.nlabs.live). Leave empty to send nothing there.
+	analyticsUrl: 'https://admin.biblia.nlabs.live/api/events',
 	// Firebase project config (from the Firebase console > Project settings).
 	// Leave apiKey empty to disable sign-in/cloud sync entirely.
 	firebaseConfig: {

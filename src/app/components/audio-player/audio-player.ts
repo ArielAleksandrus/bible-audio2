@@ -9,6 +9,7 @@ import { BibleNarrator, catalogEntry, narratorChoices } from '../../data/bible-c
 import { CatalogService } from '../../services/catalog.service';
 import { AudioDownloaderService } from '../../services/audio-downloader.service';
 import { retargetTracks } from '../../services/bible.service';
+import { FeedbackService } from '../../services/feedback.service';
 
 @Component({
   selector: 'app-audio-player',
@@ -43,6 +44,7 @@ export class AudioPlayer implements OnDestroy {
     private translate: TranslateService,
     private catalog: CatalogService,
     private downloader: AudioDownloaderService,
+    private feedback: FeedbackService,
   ) {
     window.addEventListener('online', this.onLine);
     window.addEventListener('offline', this.onLine);
@@ -134,6 +136,11 @@ export class AudioPlayer implements OnDestroy {
   onSeekEnd(seconds: number) {
     this.dragging = false;
     if (typeof seconds === 'number' && isFinite(seconds)) this.audioService.seekTo(seconds);
+  }
+
+  /** Report a problem / send feedback, about the chapter in the player or the app. */
+  report() {
+    void this.feedback.open({ from: 'player' });
   }
 
   close() {

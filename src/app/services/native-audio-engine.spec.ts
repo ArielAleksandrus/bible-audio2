@@ -158,7 +158,7 @@ describe('NativeAudioEngine', () => {
 
     plugin.emit({ msgType: RmxAudioStatusMessage.RMXSTATUS_COMPLETED, trackId: items[0].trackId, value: {} });
     expect(ended.filter(Boolean)).toEqual([tracks[0]]);
-    expect(analytics.chapterCompleted).toHaveBeenCalledWith('João', 1);
+    expect(analytics.chapterCompleted).toHaveBeenCalledWith(tracks[0]);
   });
 
   it('ignores events from a previous playlist', async () => {

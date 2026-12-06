@@ -149,9 +149,15 @@ Starting a plan builds a playlist from the current day plus the next 7 days of a
 
 A global mini-player (skip ±10s, previous/next, seek) stays on screen while something is playing.
 
+## Statistics, store reviews and problem reports
+
+- **Usage statistics** go to two places: Google Analytics 4 (page views, chapters heard to the end, plans), and our own server, repo [analytics-bible-audio2](https://github.com/ArielAleksandrus/analytics-bible-audio2), panel at https://admin.biblia.nlabs.live (`environment.analyticsUrl`; empty in development). `AnalyticsService` keeps the events in IndexedDB (`events_queue`) and sends them in batches with an anonymous id this install makes for itself (`localStorage['analytics.install']`) and the Bible in use. `ListeningStatsService` reports the real time heard per chapter, from the player's position. `PresenceService` pings every minute while the app is on screen or playing, for the "using now" count. The events and their fields are listed in that repo's README.
+- **Store review** (`RatingPromptService`, store apps only): after the first chapter heard to its end, the next opening asks for a review. "Rate now" opens the store page (App Store: the review sheet), "Not now" asks again 30 days later, "Don't ask again" is final. Plain store links, no native plugin, so it ships over the air.
+- **Report a problem / send feedback**: the warning button in the player and in the text viewer opens `FeedbackDialog` (problem or feedback; this chapter or the app; text). `FeedbackService` sends it with the device, screen, player position and Bible in use to the same server ("Relatos" tab); offline it waits in `localStorage['feedback.pending']`.
+
 ## How playback works
 
-Audio files are fetched from a Cloudflare R2 CDN (see [where the files go](#versions-and-narrators-where-the-files-go)) and stored as blobs in IndexedDB (`audio-db` → `files`). Bible JSON, plan state, an analytics queue, and plan completion counts use the same database.
+Audio files are fetched from a Cloudflare R2 CDN (see [where the files go](#versions-and-narrators-where-the-files-go)) and stored as blobs in IndexedDB (`audio-db` → `files`). Bible JSON, plan state, the analytics queues, and plan completion counts use the same database.
 
 Two `HTMLAudioElement`s are used:
 

@@ -1,9 +1,10 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import type { Auth, User } from 'firebase/auth';
 import { BehaviorSubject } from 'rxjs';
 
 import { firebaseEnabled, getFirebaseApp } from '../storage/firebase';
 import { isNativeApp } from '../utils/platform.util';
+import { AnalyticsService } from './analytics.service';
 
 // Wraps Firebase Auth. Sign-in is entirely optional — the app works fully
 // signed out; this only exists to let progress follow the user across devices.
@@ -16,6 +17,7 @@ export class AuthService {
     return this.user$.value;
   }
 
+  private readonly analytics = inject(AnalyticsService);
   private authPromise: Promise<Auth> | null = null;
   private authModule: Promise<typeof import('firebase/auth')> | null = null;
 
@@ -47,6 +49,7 @@ export class AuthService {
       ? await signInWithCredential(auth, (await this.nativeCredential('google.com')).credential)
       : await signInWithPopup(auth, new GoogleAuthProvider());
     this.user$.next(result.user);
+    this.analytics.event('sign_in', { provider: 'google' });
   }
 
   // App Store guideline 4.8 requires Sign in with Apple next to Google
@@ -66,6 +69,7 @@ export class AuthService {
       ? await signInWithCredential(auth, (await this.nativeCredential('apple.com')).credential)
       : await signInWithPopup(auth, await this.appleWebProvider());
     this.user$.next(result.user);
+    this.analytics.event('sign_in', { provider: 'apple' });
   }
 
   private async appleWebProvider() {
@@ -146,6 +150,7 @@ export class AuthService {
     const auth = await this.getAuth();
     const { signOut } = await this.getAuthModule();
     await signOut(auth);
+    this.analytics.event('sign_out');
     if (isNativeApp()) {
       const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
       await FirebaseAuthentication.signOut().catch(() => {});

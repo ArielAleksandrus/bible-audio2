@@ -6,6 +6,9 @@ import { provideTranslateService } from '@ngx-translate/core';
 import { provideServiceWorker } from '@angular/service-worker';
 import { AlertController, ModalController, ToastController, provideIonicAngular } from '@ionic/angular';
 
+import { ANALYTICS_CONFIG } from '../app/services/analytics.service';
+import { RATING_PROMPT_ENABLED } from '../app/services/rating-prompt.service';
+
 // jsdom has no matchMedia (used by the PWA install/standalone checks).
 if (typeof window !== 'undefined' && !window.matchMedia) {
   window.matchMedia = ((query: string) => ({
@@ -37,5 +40,8 @@ export function appTestProviders(): (Provider | EnvironmentProviders)[] {
     { provide: ModalController, useFactory: overlay },
     { provide: AlertController, useFactory: overlay },
     { provide: ToastController, useFactory: overlay },
+    // No Google Analytics script and no events to the statistics server under test.
+    { provide: ANALYTICS_CONFIG, useValue: { gaMeasurementId: '', url: '' } },
+    { provide: RATING_PROMPT_ENABLED, useValue: false },
   ];
 }

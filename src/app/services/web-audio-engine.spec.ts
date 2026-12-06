@@ -144,7 +144,7 @@ describe('WebAudioEngine auto-advance', () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(analytics.chapterCompleted).toHaveBeenCalledWith('John', 1);
+    expect(analytics.chapterCompleted).toHaveBeenCalledWith(expect.objectContaining({ book: 'John', chapter: 1 }));
     expect(service.currentTrack$.value?.id).toBe('j2');
     expect(service.isPlaying$.value).toBe(true);
     expect(instances[0].paused).toBe(false);

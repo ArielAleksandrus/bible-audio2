@@ -9,6 +9,7 @@ import { Track } from '../models/track';
 import { AvailableSpace } from '../storage/my-db';
 import { SPACE_MARGIN_BYTES, formatSize } from '../utils/format-size.util';
 import { isNativeApp } from '../utils/platform.util';
+import { AnalyticsService } from './analytics.service';
 import { BibleService } from './bible.service';
 import { PreferencesService } from './preferences.service';
 import { UiService } from './ui.service';
@@ -26,6 +27,7 @@ export class VoiceDownloadService {
   private modals = inject(ModalController);
   private translate = inject(TranslateService);
   private ui = inject(UiService);
+  private analytics = inject(AnalyticsService);
 
   /** Resolves with the tracks of the batch once it is over, or [] when the user backed out. */
   async chooseAndDownload(bible: Bible): Promise<Track[]> {
@@ -72,13 +74,22 @@ export class VoiceDownloadService {
       if (!go) return [];
     }
 
-    return this.bibleServ.downloadEntireBible(bible, {
+    const lang = entry?.lang ?? bible.language;
+    const version = entry?.version ?? bible.version;
+    for (const narrator of voices) this.analytics.event('download_start', { lang, version, narrator });
+    const tracks = await this.bibleServ.downloadEntireBible(bible, {
       title: this.t('hero.notif_title'),
       progress: this.t('hero.notif_progress', { downloaded: '{done}', total: '{total}' }),
       complete: this.t('hero.download_complete'),
       incomplete: this.t('hero.notif_incomplete', { failed: '{failed}' }),
       cancel: this.t('common.cancel'),
     }, voices);
+    // A voice counts as downloaded when every one of its chapters made it.
+    for (const narrator of voices) {
+      const own = tracks.filter(t => t.narrator === narrator);
+      if (own.length && own.every(t => t.status === 'done')) this.analytics.event('download_complete', { lang, version, narrator });
+    }
+    return tracks;
   }
 
   /**
