@@ -36,9 +36,9 @@ O fr-FR já foi revisado. A ordem sugerida para os próximos:
 - [x] de-DE (2026-12-06, fork da83ebb8: 137 versículos, Jr 47:2–7 e Jr 51 retraduzidos, numeração 1 Sm 20 / 1 Rs 22 / 2 Co 13)
 - [x] it-IT (2026-12-06, 07650be8: 132 versículos, Jr 47:2–7 e 51 retraduzidos, numeração igual ao en-GB)
 - [x] ru-RU (2026-12-06, b0c210ac: 156 versículos, Jr 47:2–7 e 51 retraduzidos, Sl 19/20/100/128 com número de capítulo certo)
-- [ ] ko-KR
-- [ ] id-ID
-- [ ] nl-NL
+- [x] ko-KR (2026-12-06, 0f598e30: 146 versículos; PR #12)
+- [x] id-ID (2026-12-06, a4f0c71c: 140 versículos; PR #13)
+- [x] nl-NL (2026-12-06, 6bf2bb44: 144 versículos; PR #14)
 - [ ] sv-SE
 - [ ] da-DK
 - [ ] nb-NO
