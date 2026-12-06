@@ -13,30 +13,20 @@ Pendências da sessão de 2026-12-06 sobre o texto da Bíblia OTB.
 - As ferramentas de revisão estão no fork, em `tools/review/`. O `README.md` dessa pasta explica o uso.
 - **O texto do app no R2 estava à frente do repositório.** Para pt, en, ja e zh, o fork agora tem o mesmo texto do app. Nesses idiomas o áudio não precisa ser refeito.
 
-## 1. Espanhol: o texto do R2 não bate com o áudio (urgente)
+## 1. Espanhol: texto do R2 × áudio (conferido em 2026-12-06, sem regravar)
 
-Em 2026-12-06 o arquivo `jsons/es-otb.json` do R2 foi substituído pelo texto revisado do fork, que inclui a revisão completa do PR #6.
+A conta de "1.083 capítulos diferentes" comparava o texto **antigo** do R2 com o fork. O áudio es foi narrado em 22/11 sobre o texto
+local `assets/text/es-otb.json`, já revisado e sem as cópias da RVR, e publicado nesse mesmo dia. Conferido:
 
-- O `textRev` do `es` no `catalog.json` **não** foi alterado e continua em 2. Por isso, aparelhos que já tinham o espanhol continuam com o texto antigo.
-- Quem baixar o espanhol agora recebe o texto novo **com o áudio antigo**.
-- O texto mudou em **1.083 dos 1.189 capítulos**, cerca de 3,5 milhões de caracteres. A lista está em `docs/es-renarrate-chapters.json`: são 33 livros inteiros, mais capítulos avulsos.
+- `narrar-fish.js es <ISO> <n> --verificar`: os 1.189 capítulos do áudio batem com o texto local.
+- O texto que subiu hoje ao R2 difere do texto narrado em só **87 versículos (76 capítulos)**. Era o próprio fork que estava
+  atrasado: o PR #6 (7fb73389) foi exportado antes das últimas trocas da RVR, e o sync trouxe de volta, por exemplo,
+  Êx 20:8 "Acuérdate del día de reposo, para santificarlo" (RVR1960 literal).
+- Fork: commit a1baa722 aplica os 87 versículos narrados. Agora fork = texto local = áudio.
+- O `docs/es-renarrate-chapters.json` ficou sem uso.
 
-Próximo passo: regravar o áudio do espanhol.
-
-- [ ] Regravar o áudio do espanhol:
-  1. Usar o mesmo script, voz e modelo do Fish Audio que geraram o áudio do pt (vozes `ariel` e `lucas`) e o do es (voz `narrador`). Esse script não está no notebook.
-  2. Seguir o mesmo formato do áudio atual:
-     - gerar `.m4a` (Opus) e `.mp3`, lado a lado;
-     - manter o silêncio no início de cada capítulo, igual ao do "rev 2";
-     - caminho de cada arquivo: `audios/es/OTB/{ISO}/{ISO} {cap}.{ext}`.
-  3. Começar por 2 ou 3 capítulos e comparar com o áudio atual antes de gerar o resto. O custo é alto e sai do saldo do Fish Audio.
-  4. Enviar os arquivos ao bucket `bible`, endpoint `https://e811b984f911f3508be5fcf657eac730.r2.cloudflarestorage.com`. As credenciais ficam em `~/.cloudflare-env`. Comando:
-     `curl --aws-sigv4 "aws:amz:auto:s3" --user "$KEY:$SECRET" -T <arquivo> "<endpoint>/bible/<caminho>"`
-  5. Atualizar o `catalog.json` do R2:
-     - para os livros inteiros, subir `rev`;
-     - para os outros capítulos, adicionar `chapterRev` (por exemplo `{ "JER": { "51": 2 } }`);
-     - subir o `textRev` do `es` para 3;
-     - atualizar o campo `bytes`.
+- [ ] Subir `assets/text/es-otb.json` (o narrado) ao R2 no lugar do que subiu hoje e passar o `textRev` do `es` para 3.
+  Espera o ok do Ariel, porque sobrescreve o arquivo no R2.
 
 ## 2. Revisar os outros idiomas do fork
 
@@ -73,7 +63,7 @@ Método usado no francês, que custou cerca de 270 mil tokens:
 ## 3. Decisões pendentes
 
 - [ ] **1 Jo 5:7–8:** manter ou não o trecho "[no céu: o Pai, a Palavra e o Espírito Santo…]", conhecido como *Comma Johanneum*. Hoje ele está entre colchetes em en, pt, ja, zh e fr.
-- [ ] **1 Sm 20:30 em francês:** "la honte de la nudité de ta mère" virou "au déshonneur de ta mère". Pode voltar atrás, porque a forma antiga era uma tradução literal, não um erro.
+- [x] **1 Sm 20:30 em francês:** voltou à forma literal "la honte de la nudité de ta mère" (não era erro). Fork 3fe56b20.
 - [ ] **App:** quem já baixou uma Bíblia só recebe o texto novo se o `textRev` subir. Lembrar disso sempre que o texto de algum idioma for corrigido no R2.
 
 ## 4. Estatísticas, pedido de avaliação e relatos (versão 3.4.0)
@@ -103,7 +93,7 @@ Falta:
     - Diagnóstico (outros dados de diagnóstico).
     - Conteúdo do usuário (suporte ao cliente).
     - Tudo "não vinculado à identidade" e "sem rastreamento".
-- [ ] **Confirmar onde fica o servidor do nLabs.** A política diz "Brasil" porque o IP parece ser da Locaweb.
+- [x] **Servidor do nLabs: Brasil.** O Registro.br dá o IP 191.252.220.183 à Locaweb (BR), e a máquina é uma VM Xen no fuso de São Paulo. A política está certa.
 - [ ] **Juntar `analytics-avaliacao-relatos` ao `master`.** Isso publica na Vercel e manda a 3.4.0 pelo ar para os apps. Revisar antes pelo PR: https://github.com/ArielAleksandrus/bible-audio2/pull/new/analytics-avaliacao-relatos
 - [ ] Depois de publicar, confirmar no painel que chegam aparelhos, eventos e o sinal de "usando agora".
 - [ ] **Próximo build das lojas:** ligar o pedido de avaliação no iOS com a caixa nativa (`SKStoreReviewController`, via plugin). A regra 5.6.1 da App Store não aceita outra forma, então hoje o pedido só aparece no Android.
