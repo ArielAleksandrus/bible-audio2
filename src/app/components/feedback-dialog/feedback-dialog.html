@@ -1,0 +1,43 @@
+<div class="feedback ion-padding">
+  <ion-button fill="clear" color="medium" class="close-button" (click)="close()" [attr.aria-label]="'common.cancel' | translate">
+    <ion-icon slot="icon-only" name="close"></ion-icon>
+  </ion-button>
+
+  <h2 class="title">{{ 'feedback.title' | translate }}</h2>
+
+  <div class="kinds" role="radiogroup" [attr.aria-label]="'feedback.kind_label' | translate">
+    <button type="button" role="radio" class="kind" [class.active]="kind() === 'bug'" [attr.aria-checked]="kind() === 'bug'"
+            (click)="kind.set('bug')">
+      <ion-icon name="warning-outline" aria-hidden="true"></ion-icon>
+      {{ 'feedback.kind_bug' | translate }}
+    </button>
+    <button type="button" role="radio" class="kind" [class.active]="kind() === 'feedback'" [attr.aria-checked]="kind() === 'feedback'"
+            (click)="kind.set('feedback')">
+      <ion-icon name="chatbubble-ellipses-outline" aria-hidden="true"></ion-icon>
+      {{ 'feedback.kind_feedback' | translate }}
+    </button>
+  </div>
+
+  <label class="field">
+    <span>{{ 'feedback.about_label' | translate }}</span>
+    <select [value]="about()" (change)="about.set($any($event.target).value)">
+      @if (chapterLabel) {
+        <option value="chapter" [selected]="about() === 'chapter'">{{ 'feedback.about_chapter' | translate: { chapter: chapterLabel } }}</option>
+      }
+      <option value="app" [selected]="about() === 'app'">{{ 'feedback.about_app' | translate }}</option>
+    </select>
+  </label>
+
+  <label class="field">
+    <span>{{ (kind() === 'bug' ? 'feedback.text_label_bug' : 'feedback.text_label_feedback') | translate }}</span>
+    <textarea rows="5" [maxLength]="max" [value]="text()" (input)="setText($any($event.target).value)"
+              [placeholder]="(kind() === 'bug' ? 'feedback.placeholder_bug' : 'feedback.placeholder_feedback') | translate"></textarea>
+  </label>
+
+  <p class="note">{{ 'feedback.privacy_note' | translate }}</p>
+
+  <div class="actions">
+    <ion-button fill="clear" color="medium" (click)="close()">{{ 'common.cancel' | translate }}</ion-button>
+    <ion-button [disabled]="!canSend()" (click)="send()">{{ 'feedback.send' | translate }}</ion-button>
+  </div>
+</div>

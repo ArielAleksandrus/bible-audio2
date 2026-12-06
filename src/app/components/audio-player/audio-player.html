@@ -5,6 +5,10 @@
         <div class="title">{{ currentTrack.title }}</div>
         <div class="subtitle">Bíblia Narrada</div>
       </div>
+      <ion-button fill="clear" color="medium" size="small" class="report-btn" (click)="report()"
+                  [attr.aria-label]="'feedback.button' | translate" [attr.title]="'feedback.button' | translate">
+        <ion-icon slot="icon-only" name="warning-outline"></ion-icon>
+      </ion-button>
       <ion-button fill="clear" color="medium" size="small" class="close-btn" (click)="close()" aria-label="Fechar player">
         <ion-icon slot="icon-only" name="close"></ion-icon>
       </ion-button>

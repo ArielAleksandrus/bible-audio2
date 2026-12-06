@@ -257,5 +257,31 @@
   },
   "common": {
     "cancel": "取消"
+  },
+  "rating_prompt": {
+    "header": "喜欢 Bíblia Narrada 吗？",
+    "message": "如果这个应用对你有帮助，请在 {{store}} 上给它评分，这能帮助更多人找到它。只需要一分钟。",
+    "rate": "立即评分",
+    "later": "以后再说",
+    "never": "不再询问"
+  },
+  "feedback": {
+    "button": "报告问题或发送反馈",
+    "title": "报告问题或发送反馈",
+    "kind_label": "你想做什么？",
+    "kind_bug": "报告问题",
+    "kind_feedback": "发送反馈",
+    "about_label": "关于",
+    "about_chapter": "本章（{{chapter}}）",
+    "about_app": "整个应用",
+    "text_label_bug": "发生了什么？",
+    "text_label_feedback": "你的留言",
+    "placeholder_bug": "例如：音频中途停止，经文与朗读不一致……",
+    "placeholder_feedback": "建议、鼓励、想法……",
+    "privacy_note": "为了了解发生了什么，我们会随留言一起发送设备型号和系统、你所在的页面、章节和播放位置，以及正在使用的译本和朗读者。不包含姓名或电子邮件。",
+    "send": "发送",
+    "sent": "已收到，谢谢！",
+    "sent_later": "目前没有网络。连接恢复后我们会立即发送。",
+    "failed": "无法发送，请稍后再试。"
   }
 }

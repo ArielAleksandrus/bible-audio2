@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { SwPush } from '@angular/service-worker';
 
 import { firebaseEnabled, getFirestoreDb } from '../storage/firebase';
@@ -7,6 +7,7 @@ import { environment } from '../../environments/environment';
 import { isNativeApp } from '../utils/platform.util';
 import { bookDisplayName } from '../utils/bible-text.util';
 import { VerseService } from './verse.service';
+import { AnalyticsService } from './analytics.service';
 
 const DEVICE_ID_KEY = 'pushDeviceId';
 const SUBSCRIBED_KEY = 'pushSubscribed';
@@ -35,6 +36,7 @@ const NATIVE_HOUR = 10; // local time, close to the web cron (13:00 UTC ≈ 10:0
 export class NotificationsService {
   readonly native = isNativeApp();
   readonly enabled = this.native || firebaseEnabled;
+  private readonly analytics = inject(AnalyticsService);
 
   constructor(private swPush: SwPush, private verseServ: VerseService) {}
 
@@ -60,6 +62,7 @@ export class NotificationsService {
     if (this.native) {
       await this.scheduleNative(true);
       localStorage.setItem(SUBSCRIBED_KEY, 'true');
+      this.analytics.event('notifications', { on: true });
       return;
     }
 
@@ -72,12 +75,14 @@ export class NotificationsService {
       updatedAt: Date.now(),
     });
     localStorage.setItem(SUBSCRIBED_KEY, 'true');
+    this.analytics.event('notifications', { on: true });
   }
 
   async unsubscribe(): Promise<void> {
     if (this.native) {
       await this.cancelNative();
       localStorage.removeItem(SUBSCRIBED_KEY);
+      this.analytics.event('notifications', { on: false });
       return;
     }
     if (this.enabled) {
@@ -93,6 +98,7 @@ export class NotificationsService {
       await this.swPush.unsubscribe().catch(err => console.warn('NotificationsService: unsubscribe failed', err));
     }
     localStorage.removeItem(SUBSCRIBED_KEY);
+    this.analytics.event('notifications', { on: false });
   }
 
   /** Native: keep the scheduled window full. Call on app start. */

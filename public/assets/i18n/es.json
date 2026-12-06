@@ -257,5 +257,31 @@
   },
   "common": {
     "cancel": "Cancelar"
+  },
+  "rating_prompt": {
+    "header": "¿Te gusta Bíblia Narrada?",
+    "message": "Si la app te ha hecho bien, una calificación en {{store}} ayuda a otras personas a encontrarla. Solo toma un minuto.",
+    "rate": "Calificar ahora",
+    "later": "Ahora no",
+    "never": "No volver a preguntar"
+  },
+  "feedback": {
+    "button": "Reportar un fallo o enviar comentarios",
+    "title": "Reportar un fallo o enviar comentarios",
+    "kind_label": "¿Qué quieres hacer?",
+    "kind_bug": "Reportar un fallo",
+    "kind_feedback": "Enviar comentarios",
+    "about_label": "Sobre",
+    "about_chapter": "Este capítulo ({{chapter}})",
+    "about_app": "La app en general",
+    "text_label_bug": "¿Qué pasó?",
+    "text_label_feedback": "Tu mensaje",
+    "placeholder_bug": "Ej.: el audio se detiene a la mitad, el texto no coincide con la narración…",
+    "placeholder_feedback": "Sugerencias, elogios, ideas…",
+    "privacy_note": "Junto con el mensaje enviamos el modelo y el sistema del dispositivo, la pantalla en la que estás, el capítulo y el punto del reproductor, y la versión y el narrador en uso, para entender qué pasó. Nada de nombre ni correo.",
+    "send": "Enviar",
+    "sent": "Recibido. ¡Gracias!",
+    "sent_later": "Sin internet ahora. Lo enviaremos en cuanto vuelva la conexión.",
+    "failed": "No se pudo enviar. Inténtalo de nuevo más tarde."
   }
 }

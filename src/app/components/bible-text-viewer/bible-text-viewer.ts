@@ -1,8 +1,10 @@
 import { Component, ElementRef, Input, OnChanges, Output, EventEmitter, inject } from '@angular/core';
 import { IonButton, IonButtons, IonIcon, IonTitle, IonToolbar } from '@ionic/angular';
+import { TranslatePipe } from '@ngx-translate/core';
 
 import { BibleBook } from 'bible-picker';
 import { parseChapter, bookDisplayName, ChapterEntry } from '../../utils/bible-text.util';
+import { FeedbackService } from '../../services/feedback.service';
 
 interface RenderedChapter {
   number: number;
@@ -11,7 +13,7 @@ interface RenderedChapter {
 
 @Component({
   selector: 'app-bible-text-viewer',
-  imports: [IonToolbar, IonTitle, IonButtons, IonButton, IonIcon],
+  imports: [IonToolbar, IonTitle, IonButtons, IonButton, IonIcon, TranslatePipe],
   templateUrl: './bible-text-viewer.html',
   styleUrl: './bible-text-viewer.scss'
 })
@@ -23,6 +25,14 @@ export class BibleTextViewer implements OnChanges {
   @Output() close = new EventEmitter<void>();
 
   private host: ElementRef<HTMLElement> = inject(ElementRef);
+  private feedback = inject(FeedbackService);
+
+  /** Report a problem / send feedback, about the chapter(s) on screen or the app. */
+  report() {
+    const c = this.chapters;
+    const label = `${this.bookDisplayName} ${c.length > 1 ? `${c[0]}-${c[c.length - 1]}` : c[0]}`;
+    void this.feedback.open({ from: 'text', textLabel: label });
+  }
 
   ngOnChanges() {
     if (!this.highlightVerse) return;

@@ -3,6 +3,8 @@ export const environment = {
 	appVersion: require('../../package.json').version,
 	// Empty by default so local development doesn't send events to production analytics.
 	gaMeasurementId: '',
+	// Empty for the same reason: no development events in the production panel.
+	analyticsUrl: '',
 	// Same Firebase project as production is fine for dev — fill in to test sign-in/sync locally.
 	firebaseConfig: {
 		apiKey: 'AIzaSyAmTJ3-Vy293lJDTg3JD4-J4Ldo8Y4Hbws',

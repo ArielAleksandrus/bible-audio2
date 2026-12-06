@@ -257,5 +257,31 @@
   },
   "common": {
     "cancel": "キャンセル"
+  },
+  "rating_prompt": {
+    "header": "Bíblia Narrada はいかがですか？",
+    "message": "このアプリがお役に立っていれば、{{store}} での評価をお願いします。ほかの人がアプリを見つける助けになります。1分で終わります。",
+    "rate": "今すぐ評価",
+    "later": "あとで",
+    "never": "今後表示しない"
+  },
+  "feedback": {
+    "button": "不具合の報告・ご意見",
+    "title": "不具合の報告・ご意見",
+    "kind_label": "何をしますか？",
+    "kind_bug": "不具合を報告",
+    "kind_feedback": "ご意見を送る",
+    "about_label": "対象",
+    "about_chapter": "この章（{{chapter}}）",
+    "about_app": "アプリ全般",
+    "text_label_bug": "何が起きましたか？",
+    "text_label_feedback": "メッセージ",
+    "placeholder_bug": "例：音声が途中で止まる、本文と朗読が合わない…",
+    "placeholder_feedback": "ご提案、ご感想、アイデアなど…",
+    "privacy_note": "状況を把握するため、メッセージと一緒に端末の機種とOS、表示中の画面、章と再生位置、使用中の訳と朗読者を送信します。名前やメールアドレスは送信しません。",
+    "send": "送信",
+    "sent": "受け付けました。ありがとうございます！",
+    "sent_later": "現在オフラインです。接続が戻りしだい送信します。",
+    "failed": "送信できませんでした。後でもう一度お試しください。"
   }
 }

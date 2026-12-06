@@ -7,6 +7,10 @@ import { InstallPrompt } from './components/install-prompt/install-prompt';
 import { NotificationPrompt } from './components/notification-prompt/notification-prompt';
 import { InAppBrowserOverlay } from './components/in-app-browser-overlay/in-app-browser-overlay';
 import { AnalyticsService } from './services/analytics.service';
+import { ListeningStatsService } from './services/listening-stats.service';
+import { RatingPromptService } from './services/rating-prompt.service';
+import { PresenceService } from './services/presence.service';
+import { FeedbackService } from './services/feedback.service';
 import { SyncService } from './services/sync.service';
 import { AppStateService } from './services/app-state.service';
 import { UpdateService } from './services/update.service';
@@ -50,6 +54,14 @@ export class App {
     // Eagerly constructed for their side effects (GA queue flush, Firestore
     // sync on sign-in, status bar / back button / notification setup).
     inject(AnalyticsService);
+    // Time heard per chapter, for the statistics panel.
+    inject(ListeningStatsService);
+    // Store apps: after a whole chapter, asks for a review at the next opening.
+    inject(RatingPromptService).listen();
+    // "Using the app now", for the live count in the statistics panel.
+    inject(PresenceService);
+    // Sends problem reports / feedback written while offline.
+    inject(FeedbackService);
     inject(SyncService);
     inject(NativeShellService);
     // Store apps: confirms this bundle opened and looks for a newer one over the air.

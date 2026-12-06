@@ -296,7 +296,7 @@ export class NativeAudioEngine implements AudioEngine {
         const ended = idx != null ? this.playlist[idx] : null;
         if (ended) {
           this.trackEndedSource.next(ended);
-          this.analytics.chapterCompleted(ended.book, ended.chapter);
+          this.analytics.chapterCompleted(ended);
         }
         return;
       }
