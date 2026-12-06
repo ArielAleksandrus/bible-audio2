@@ -33,14 +33,22 @@ interface RatingState {
   laterAt?: number;
 }
 
-/** Whether to ask at all (store apps only); tests swap it. */
+/**
+ * Whether to ask at all; tests swap it. Android only for now: Google Play
+ * allows an app's own dialog leading to its store page, but App Store
+ * guideline 5.6.1 accepts only the system review sheet
+ * (SKStoreReviewController), which needs a native plugin — a store build.
+ * When that build comes, turn iOS on here and call the plugin instead of the
+ * link.
+ */
 export const RATING_PROMPT_ENABLED = new InjectionToken<boolean>('RATING_PROMPT_ENABLED', {
   providedIn: 'root',
-  factory: () => isNativeApp(),
+  factory: () => isNativeApp() && nativePlatform() === 'android',
 });
 
 /**
- * Asks for a store review, in the store apps only (the web app has no store).
+ * Asks for a store review, in the Android app for now (see
+ * RATING_PROMPT_ENABLED; the web app has no store).
  * Once someone has heard a whole chapter, the next time they open the app
  * (or come back to it after a while) a dialog asks them to rate it:
  * "Rate now" opens the store, "Not now" asks again a month later, "Don't ask
