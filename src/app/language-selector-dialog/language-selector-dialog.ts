@@ -1,8 +1,8 @@
-import { ChangeDetectorRef, Component, DestroyRef, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, Input, OnInit, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { BibleCatalogEntry, LanguageOption, languageOptions } from '../data/bible-catalog';
+import { BibleCatalogEntry, LANGUAGE_NAMES, LanguageOption, catalogEntry, languageOptions } from '../data/bible-catalog';
 import { CatalogService } from '../services/catalog.service';
-import { IonButton, IonItem, IonLabel, IonList, IonSpinner, ModalController } from '@ionic/angular';
+import { IonButton, IonIcon, IonItem, IonLabel, IonList, IonSpinner, ModalController } from '@ionic/angular';
 
 /** How long the picker waits for catalog.json before offering the bundled list. */
 const CATALOG_WAIT_MS = 5000;
@@ -19,8 +19,25 @@ const VERSION_STEP: Readonly<Record<string, { title: string; back: string }>> = 
   ja: { title: '聖書の訳を選んでください', back: '戻る' },
 };
 
+/** Texts of the "switch language" mode, already translated by the opener. */
+export interface SwitchTexts {
+  title: string;
+  downloaded: string;
+  available: string;
+  cancel: string;
+}
+
+/** A Bible already on the device, as listed apart from the others. */
+export interface SavedOption {
+  key: string;
+  name: string;
+  entry: BibleCatalogEntry;
+}
+
 /**
- * First-run (and "reset language") picker. The language comes first; a
+ * First-run (and Settings' "switch language") picker. In the switch mode the
+ * Bibles already on the device come first, apart, and the others follow in
+ * alphabetical order. The language comes first; a
  * language with two or more versions then asks which one. Dismisses with
  * e.g. `'pt-ara'`, and only once a version is chosen.
  *
@@ -32,15 +49,25 @@ const VERSION_STEP: Readonly<Record<string, { title: string; back: string }>> = 
   selector: 'app-language-selector-dialog',
   templateUrl: './language-selector-dialog.html',
   styleUrl: './language-selector-dialog.scss',
-  imports: [IonList, IonItem, IonLabel, IonSpinner, IonButton],
+  imports: [IonList, IonItem, IonLabel, IonSpinner, IonButton, IonIcon],
 })
-export class LanguageSelectorDialog {
+export class LanguageSelectorDialog implements OnInit {
   private modalCtrl = inject(ModalController);
   private catalog = inject(CatalogService);
   private cdr = inject(ChangeDetectorRef);
   private destroyRef = inject(DestroyRef);
 
+  /** Bibles saved on this device, e.g. ['pt-otb', 'en-otb']; set by the opener. */
+  @Input() downloaded: string[] = [];
+  /** The Bible in use, e.g. 'pt-otb': marked, and choosing it just closes. */
+  @Input() current?: string;
+  /** Opened from Settings: texts in the app's language, and a way out without choosing. */
+  @Input() switchTexts?: SwitchTexts;
+
   loading = false;
+
+  /** The Bibles already on the device (switch mode). */
+  saved: SavedOption[] = [];
 
   /** Spinner: the CDN list is not in yet, and the fallback is not offered yet. */
   waiting = true;
@@ -66,13 +93,27 @@ export class LanguageSelectorDialog {
     });
   }
 
+  ngOnInit() {
+    this.apply();
+  }
+
   get versionStep() {
     return VERSION_STEP[this.language?.lang ?? ''] ?? VERSION_STEP['en'];
   }
 
   /** Re-read the catalog. A language that disappeared returns to the first step. */
   private apply() {
-    this.options = languageOptions();
+    const keys = new Set(this.downloaded);
+    this.saved = this.downloaded.flatMap(key => {
+      const [lang, version] = key.split('-');
+      const entry = catalogEntry(lang, version);
+      return entry ? [{ key, name: LANGUAGE_NAMES[entry.lang] ?? entry.lang, entry }] : [];
+    });
+    const all = languageOptions();
+    this.options = keys.size === 0 ? all : all
+      .map(o => ({ ...o, versions: o.versions.filter(v => !keys.has(`${v.lang}-${v.version}`)) }))
+      .filter(o => o.versions.length > 0)
+      .sort((a, b) => a.name.localeCompare(b.name));
     if (this.language) this.language = this.options.find(o => o.lang === this.language!.lang);
     this.cdr.markForCheck();
   }
@@ -84,6 +125,10 @@ export class LanguageSelectorDialog {
 
   backToLanguages() {
     this.language = undefined;
+  }
+
+  cancel() {
+    void this.modalCtrl.dismiss(undefined, 'cancel');
   }
 
   select(entry: BibleCatalogEntry) {

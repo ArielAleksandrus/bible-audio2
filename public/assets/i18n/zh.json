@@ -123,8 +123,12 @@
     "language": {
       "title": "语言",
       "current": "当前语言",
-      "reset_button": "重置语言",
-      "reset_note": "这将在下次启动应用时再次显示语言选择界面。"
+      "switch_button": "切换语言",
+      "switch_note": "已下载的语言会保留在设备上，随时可以立即切换回来。",
+      "switch_title": "切换圣经语言",
+      "downloaded": "已下载",
+      "available": "可下载",
+      "cancel": "取消"
     },
     "account": {
       "title": "账户与同步",

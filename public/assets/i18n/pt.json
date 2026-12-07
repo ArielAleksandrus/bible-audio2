@@ -123,8 +123,12 @@
     "language": {
       "title": "Idioma",
       "current": "Idioma atual",
-      "reset_button": "Redefinir Idioma",
-      "reset_note": "Isso abrirá novamente a tela de seleção de idioma na próxima inicialização do app."
+      "switch_button": "Trocar idioma",
+      "switch_note": "Os idiomas que você já baixou continuam no aparelho: voltar a um deles é na hora.",
+      "switch_title": "Trocar o idioma da Bíblia",
+      "downloaded": "Baixados",
+      "available": "Disponíveis",
+      "cancel": "Cancelar"
     },
     "account": {
       "title": "Conta e Sincronização",

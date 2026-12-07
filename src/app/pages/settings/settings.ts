@@ -6,7 +6,7 @@ import {
   IonButton, IonCard, IonCardContent, IonCardHeader, IonCardTitle, IonContent, IonHeader, IonIcon,
   IonProgressBar, IonSpinner, IonTitle, IonToggle, IonToolbar, ModalController, ViewWillEnter,
 } from '@ionic/angular';
-import { dbPromise, AvailableSpace } from '../../storage/my-db';
+import { dbPromise, AvailableSpace, getAllSavedBibles } from '../../storage/my-db';
 import { TranslateService, TranslatePipe } from '@ngx-translate/core';
 
 import { BibleService } from '../../services/bible.service';
@@ -21,6 +21,7 @@ import { Bible } from '@arielaleksandrus/bible-picker';
 import type { User } from 'firebase/auth';
 
 import { ConfirmationDialog } from '../../confirmation-dialog/confirmation-dialog';
+import { LanguageSelectorDialog, SwitchTexts } from '../../language-selector-dialog/language-selector-dialog';
 
 import { environment } from '../../../environments/environment';
 import { nativePlatform } from '../../utils/platform.util';
@@ -82,6 +83,7 @@ export class Settings implements ViewWillEnter {
   narrators: BibleNarrator[] = [];
   currentNarrator?: string;
   switchingVersion = false;
+  switchingLanguage = false;
   /** Voices of the current version complete on the device. */
   downloadedVoices: string[] = [];
   /** A voice is being removed (its id). */
@@ -278,10 +280,38 @@ export class Settings implements ViewWillEnter {
     });
   }
 
-  async resetLanguage() {
-    await this.bibleServ.removeBibleVersion();
-    // Full reload on purpose: every page re-reads the chosen Bible on start.
-    location.href = "/home";
+  /**
+   * Choose another Bible: the ones already on the device are listed apart,
+   * so going back to one is instant. Nothing is deleted; every page follows
+   * the switch through bibleChanged$, and the interface changes language with it.
+   */
+  async switchLanguage() {
+    if (this.switchingLanguage) return;
+    const downloaded = (await getAllSavedBibles()).map(b => String(b.id));
+    const current = localStorage.getItem('selectedBible') ?? undefined;
+    const t = (key: string) => this.translate.instant(`settings.language.${key}`);
+    const switchTexts: SwitchTexts = {
+      title: t('switch_title'), downloaded: t('downloaded'), available: t('available'), cancel: t('cancel'),
+    };
+    const modal = await this.modals.create({
+      component: LanguageSelectorDialog,
+      cssClass: 'app-dialog',
+      componentProps: { downloaded, current, switchTexts },
+    });
+    await modal.present();
+    const { data: key } = await modal.onDidDismiss<string>();
+    if (!key || key === current) return;
+
+    const [lang, version] = key.split('-');
+    this.switchingLanguage = true;
+    this.cdr.markForCheck();
+    try {
+      const bible = await this.bibleServ.switchVersion(lang, version);
+      if (!bible) await this.ui.alert(this.translate.instant('version.switch_failed'));
+    } finally {
+      this.switchingLanguage = false;
+      this.cdr.markForCheck();
+    }
   }
 
   async signIn(provider: 'google' | 'apple' = 'google') {
