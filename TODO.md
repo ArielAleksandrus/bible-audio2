@@ -66,6 +66,8 @@ Método usado no francês, que custou cerca de 270 mil tokens:
 
 - [x] **1 Jo 5:7–8:** decidido em 2026-12-06: fica entre colchetes, como está. manter ou não o trecho "[no céu: o Pai, a Palavra e o Espírito Santo…]", conhecido como *Comma Johanneum*. Hoje ele está entre colchetes em en, pt, ja, zh e fr.
 - [x] **1 Sm 20:30 em francês:** voltou à forma literal "la honte de la nudité de ta mère" (não era erro). Fork 3fe56b20.
+- [x] **1 Sm 4:3 e 12:9:** decidido em 2026-12-06: fica como está (suavizado em alguns idiomas, literal em outros); paráfrase com o sentido certo não é erro.
+- [x] **Trocar idioma:** vários idiomas baixados e botão "Trocar" nas Configurações, testado pelo Ariel em servidor local com dados de produção; no master como 3.5.0 (pelo ar) em 2026-12-06.
 - [ ] **App:** quem já baixou uma Bíblia só recebe o texto novo se o `textRev` subir. Lembrar disso sempre que o texto de algum idioma for corrigido no R2.
 
 ## 4. Estatísticas, pedido de avaliação e relatos (versão 3.4.0)
