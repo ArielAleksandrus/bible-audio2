@@ -12,6 +12,7 @@ import { RatingPromptService } from './services/rating-prompt.service';
 import { PresenceService } from './services/presence.service';
 import { FeedbackService } from './services/feedback.service';
 import { SyncService } from './services/sync.service';
+import { PlanProgressService } from './services/plan-progress.service';
 import { AppStateService } from './services/app-state.service';
 import { UpdateService } from './services/update.service';
 import { UiService } from './services/ui.service';
@@ -63,6 +64,8 @@ export class App {
     // Sends problem reports / feedback written while offline.
     inject(FeedbackService);
     inject(SyncService);
+    // Marks a plan's chapter when it plays to its end, on any page.
+    inject(PlanProgressService);
     inject(NativeShellService);
     // Store apps: confirms this bundle opened and looks for a newer one over the air.
     inject(OtaService).listen();

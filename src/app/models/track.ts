@@ -19,4 +19,9 @@ export interface Track {
   narrator?: string;   // set only when the version has two or more narrators
   // Revision of this chapter's audio on the CDN (catalog `rev`); absent = 1.
   rev?: number;
+
+  // Set on chapters played from a reading plan: the plan and the day they
+  // belong to, so finishing the chapter marks it there wherever the user is.
+  planId?: string;
+  planDay?: number;
 }

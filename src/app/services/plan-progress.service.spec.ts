@@ -1,0 +1,85 @@
+import { TestBed } from '@angular/core/testing';
+import { BehaviorSubject } from 'rxjs';
+
+import { PlanProgressService } from './plan-progress.service';
+import { AudioService } from './audio.service';
+import { PlanService } from './plan.service';
+import { PlanStatsService } from './plan-stats.service';
+import { UiService } from './ui.service';
+import { appTestProviders } from '../../testing/test-providers';
+import { Plan } from '../models/plan';
+import { Track } from '../models/track';
+
+describe('PlanProgressService', () => {
+  const MK = 40; // Marcos
+  let ended: BehaviorSubject<Track | null>;
+  let stored: Record<string, Plan>;
+  let service: PlanProgressService;
+
+  const plan = (): Plan => ({
+    id: 'annual', title: 'Annual', days: 2, status: 'started',
+    goals: [
+      { day: 1, portions: [{ bookIdx: MK, chapter: 6 }, { bookIdx: MK, chapter: 7 }] },
+      { day: 2, portions: [{ bookIdx: MK, chapter: 8 }] },
+    ],
+  });
+  const track = (chapter: number, extra: Partial<Track> = {}): Track => ({
+    id: `x-mc-${chapter}`, book: 'Marcos', chapter, title: `Marcos ${chapter}`, fileName: '', url: '',
+    status: 'done', bookIdx: MK, planId: 'annual', planDay: 1, ...extra,
+  });
+  const settle = () => new Promise(r => setTimeout(r, 0));
+
+  beforeEach(() => {
+    ended = new BehaviorSubject<Track | null>(null);
+    stored = { annual: plan() };
+    TestBed.configureTestingModule({
+      providers: [
+        ...appTestProviders(),
+        { provide: AudioService, useValue: { trackEnded$: ended } },
+        { provide: PlanService, useValue: {
+          get: vi.fn(async (id: string) => structuredClone(stored[id])),
+          save: vi.fn(async (p: Plan) => { stored[p.id] = structuredClone(p); }),
+          stoppedAt: new PlanService(null as never).stoppedAt,
+          incrementCompletionCount: vi.fn(async () => 1),
+        } },
+        { provide: PlanStatsService, useValue: { countComplete: vi.fn() } },
+        { provide: UiService, useValue: { alert: vi.fn(async () => {}) } },
+      ],
+    });
+    service = TestBed.inject(PlanProgressService);
+  });
+
+  it('marks the chapter heard to its end with the Plans page closed', async () => {
+    ended.next(track(6));
+    await settle();
+    expect(stored['annual'].goals[0].portions[0].completed).toBe(true);
+    expect(stored['annual'].goals[0].completed).toBe(false);
+    expect(stored['annual'].stoppedAt).toEqual({ day: 1, portionIdx: 1 });
+  });
+
+  it('keeps both chapters when two end close together', async () => {
+    ended.next(track(6));
+    ended.next(track(7));
+    await settle();
+    expect(stored['annual'].goals[0].completed).toBe(true);
+    expect(stored['annual'].daysRemaining).toBe(1);
+  });
+
+  it('leaves plans alone for chapters not played from a plan', async () => {
+    const updates: Plan[] = [];
+    service.planUpdated$.subscribe(p => updates.push(p));
+    ended.next(track(6, { planId: undefined, planDay: undefined }));
+    await settle();
+    expect(stored['annual'].goals[0].portions[0].completed).toBeUndefined();
+    expect(updates).toEqual([]);
+  });
+
+  it('completes the plan after its last chapter', async () => {
+    const ui = TestBed.inject(UiService);
+    for (const [chapter, day] of [[6, 1], [7, 1], [8, 2]]) ended.next(track(chapter, { planDay: day }));
+    await settle();
+    expect(stored['annual'].status).toBe('completed');
+    expect(TestBed.inject(PlanStatsService).countComplete).toHaveBeenCalledWith('annual');
+    expect(ui.alert).toHaveBeenCalledTimes(1);
+  });
+});

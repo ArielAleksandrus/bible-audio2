@@ -18,6 +18,7 @@ import { InAppBrowserWarningService } from '../../services/in-app-browser-warnin
 import { UiService } from '../../services/ui.service';
 import { PlanSort, PreferencesService } from '../../services/preferences.service';
 import { PlanStats, PlanStatsService } from '../../services/plan-stats.service';
+import { PlanProgressService } from '../../services/plan-progress.service';
 
 import { combineLatest } from 'rxjs';
 
@@ -81,6 +82,7 @@ export class Plans {
 
   private prefs = inject(PreferencesService);
   private planStats = inject(PlanStatsService);
+  private planProgress = inject(PlanProgressService);
   private destroyRef = inject(DestroyRef);
   /** A plan whose playback was asked for and hasn't begun yet (see countListenWhenPlaybackStarts). */
   private pendingListen?: string;
@@ -217,11 +219,15 @@ export class Plans {
     this.inAppBrowserWarning.showNow();
 
 
-    this.audioService.trackEnded$.subscribe(finishedTrack => {
-      if(finishedTrack) {
-        this.setTrackCompleted(finishedTrack, true);
-      }
-    })
+    // Chapters are marked by PlanProgressService, open page or not; this
+    // only shows the new progress.
+    this.planProgress.planUpdated$.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(plan => this.showProgress(plan));
+    this.planProgress.completionCounted$.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ planId, count }) => {
+        this.completionCounts[planId] = count;
+        this.cdr.markForCheck();
+      });
 
     // Refresh the lists if a cross-device merge lands while this page is open.
     this.syncServ.syncCompleted$.subscribe(() => this._loadPlans());
@@ -261,62 +267,30 @@ export class Plans {
   }
 
   setGoalCompleted(goal: DailyGoal, completed: boolean) {
+    if(!this.currentPlan)
+      return;
     goal.completed = completed;
     for(let portion of goal.portions)
       portion.completed = completed;
 
-    this.checkCompletedPlan();
-    this.updatePlan();
+    void this.planProgress.saveProgress(this.currentPlan);
   }
-  setTrackCompleted(track: Track, completed: boolean) {
-    if(!this.currentPlan || !this.bibleData)
-      return;
 
-    // Tracks carry the book's index; the name is only a fallback for older
-    // ones (and not every Bible JSON has a "name" for its books).
-    const bookIdx = track.bookIdx ?? this.bibleData.books.findIndex(book => book.name === track.book);
-    for(let i = 0; i < this.currentPlan.goals.length; i++) {
-      let goal = this.currentPlan.goals[i];
-      let portion = goal.portions.find(portion => portion.bookIdx === bookIdx && portion.chapter === track.chapter)
-      if(portion) {
-        portion.completed = completed;
-        goal.completed = goal.portions.every(portion => portion.completed);
-        if(goal.completed && this.currentPlan.goals[i+1]) {
-          this.currentDay = this.currentPlan.goals[i+1].day;
-        }
+  /** A plan's progress was saved (a chapter heard to its end, or a day ticked): show it. */
+  private showProgress(plan: Plan) {
+    const open = this.currentPlan;
+    if(open && open.id === plan.id && open !== plan) {
+      const dayDone = plan.goals.find(goal => goal.day === this.currentDay)?.completed;
+      const wasDone = open.goals.find(goal => goal.day === this.currentDay)?.completed;
+      Object.assign(open, plan);
+      // The day being listened to was just finished: move on to the next one.
+      if(dayDone && !wasDone) {
+        const next = plan.goals.find(goal => goal.day > this.currentDay);
+        if(next) this.currentDay = next.day;
       }
     }
-
-    this.checkCompletedPlan();
-    this.updatePlan();
-  }
-
-  updatePlan() {
-    if(!this.currentPlan)
-      return;
-
-    this.currentPlan.stoppedAt = this.planServ.stoppedAt(this.currentPlan);
-    this.currentPlan.daysRemaining = this.currentPlan.days + 1 - this.currentPlan.stoppedAt.day;
-    this.planServ.save(this.currentPlan);
-  }
-
-  checkCompletedPlan() {
-    if(!this.currentPlan)
-      return;
-
-    const completed: boolean = this.currentPlan.goals.every(goal => goal.completed);
-
-    if(completed && this.currentPlan.status !== "completed") {
-      const planId = this.currentPlan.id;
-      this.currentPlan.status = "completed";
-      this.analytics.planCompleted(planId);
-      // Personal count (the "completed Nx" badge) and, separately, the global one.
-      this.planServ.incrementCompletionCount(planId).then(count => {
-        this.completionCounts[planId] = count;
-      });
-      this.planStats.countComplete(planId);
-      void this.ui.alert("Parabéns, você finalizou o plano de leitura!");
-    }
+    this._loadPlans();
+    this.cdr.markForCheck();
   }
 
   /////////// START, RESUME, OPEN AND CLOSE PLANS ////////////
@@ -338,7 +312,7 @@ export class Plans {
     // daysRemaining yet — daysCompleted() falls back to 0 via `?? 0`,
     // which reads as "days - 0 = every day already completed". Set it
     // here so it's correct from the moment a plan is opened/started, not
-    // just after the first goal/track completion runs updatePlan().
+    // just after the first progress save.
     this.currentPlan.daysRemaining = this.currentPlan.days + 1 - this.stoppedAt.day;
     if(this.stoppedAt) {
       this.currentDay = this.stoppedAt.day;

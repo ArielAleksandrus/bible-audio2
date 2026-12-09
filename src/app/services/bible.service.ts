@@ -455,6 +455,8 @@ export class BibleService {
     const narratorId = this.narratorOf(bible);
     for(let portion of goal.portions) {
       const track = this.buildTrack(bible, portion.bookIdx, portion.chapter, narratorId);
+      track.planId = plan.id;
+      track.planDay = goal.day;
       let downloaded = await this.ads.isDownloaded(track);
       if(downloaded) track.status = "done";
       tracks.push(track);

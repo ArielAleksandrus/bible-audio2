@@ -1,0 +1,89 @@
+import { Injectable, inject } from '@angular/core';
+import { Subject } from 'rxjs';
+
+import { AudioService } from './audio.service';
+import { AnalyticsService } from './analytics.service';
+import { PlanService } from './plan.service';
+import { PlanStatsService } from './plan-stats.service';
+import { UiService } from './ui.service';
+import { Plan } from '../models/plan';
+import { Track } from '../models/track';
+
+/**
+ * Marks a plan's chapter as heard when it plays to its end, wherever the
+ * user is in the app: the Plans page doesn't need to be open, nor the plan
+ * shown on it. Chapters played from a plan carry its id and day (see
+ * BibleService.genDailyPlanTracks); other chapters change no plan.
+ */
+@Injectable({ providedIn: 'root' })
+export class PlanProgressService {
+  private planServ = inject(PlanService);
+  private analytics = inject(AnalyticsService);
+  private planStats = inject(PlanStatsService);
+  private ui = inject(UiService);
+
+  /** A plan whose progress was saved here; the Plans page shows it. */
+  readonly planUpdated$ = new Subject<Plan>();
+  /** Personal "completed Nx" count after a plan was finished. */
+  readonly completionCounted$ = new Subject<{ planId: string; count: number }>();
+
+  /** One chapter at a time: two that end close together must not overwrite each other's save. */
+  private queue: Promise<void> = Promise.resolve();
+  private lastEnded: Track | null = null;
+
+  constructor() {
+    inject(AudioService).trackEnded$.subscribe(track => {
+      // trackEnded$ is a BehaviorSubject: don't count the same end twice.
+      if (!track || track === this.lastEnded) return;
+      this.lastEnded = track;
+      this.queue = this.queue.then(() => this.chapterHeard(track)).catch(err =>
+        console.error('PlanProgressService: could not mark the chapter', err));
+    });
+  }
+
+  private async chapterHeard(track: Track): Promise<void> {
+    if (!track.planId || track.bookIdx == null) return;
+    const plan = await this.planServ.get(track.planId);
+    if (!plan || (plan.status !== 'started' && plan.status !== 'late')) return;
+    if (!this.markChapter(plan, track.bookIdx, track.chapter, track.planDay)) return;
+    await this.saveProgress(plan);
+  }
+
+  /**
+   * Marks the chapter in the plan's day it was played from (in every day
+   * that has it, for chapters without a day). Returns whether anything changed.
+   */
+  markChapter(plan: Plan, bookIdx: number, chapter: number, day?: number): boolean {
+    let changed = false;
+    for (const goal of plan.goals) {
+      if (day != null && goal.day !== day) continue;
+      for (const portion of goal.portions) {
+        if (portion.bookIdx !== bookIdx || portion.chapter !== chapter || portion.completed) continue;
+        portion.completed = true;
+        changed = true;
+      }
+      goal.completed = goal.portions.every(p => p.completed);
+    }
+    return changed;
+  }
+
+  /** Saves the plan's progress, and celebrates when its last day was just completed. */
+  async saveProgress(plan: Plan): Promise<void> {
+    this.checkCompleted(plan);
+    plan.stoppedAt = this.planServ.stoppedAt(plan);
+    plan.daysRemaining = plan.days + 1 - plan.stoppedAt.day;
+    await this.planServ.save(plan);
+    this.planUpdated$.next(plan);
+  }
+
+  private checkCompleted(plan: Plan): void {
+    if (plan.status === 'completed' || !plan.goals.every(goal => goal.completed)) return;
+    plan.status = 'completed';
+    this.analytics.planCompleted(plan.id);
+    // Personal count (the "completed Nx" badge) and, separately, the global one.
+    void this.planServ.incrementCompletionCount(plan.id).then(count =>
+      this.completionCounted$.next({ planId: plan.id, count }));
+    this.planStats.countComplete(plan.id);
+    void this.ui.alert("Parabéns, você finalizou o plano de leitura!");
+  }
+}
