@@ -34,23 +34,23 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let catalog = CarPlayBibleCatalog.load()
 
         let homeTab = buildHomeTemplate(catalog: catalog)
-        homeTab.tabTitle = "Início"
+        homeTab.tabTitle = catalog.labels.home
         homeTab.tabImage = UIImage(systemName: "book.fill")
 
         let otTab = buildBookListTemplate(
-            title: "Antigo Testamento",
+            title: catalog.labels.oldTestament,
             books: catalog.oldTestamentBooks,
             catalog: catalog
         )
-        otTab.tabTitle = "Antigo"
+        otTab.tabTitle = catalog.labels.oldShort
         otTab.tabImage = UIImage(systemName: "scroll.fill")
 
         let ntTab = buildBookListTemplate(
-            title: "Novo Testamento",
+            title: catalog.labels.newTestament,
             books: catalog.newTestamentBooks,
             catalog: catalog
         )
-        ntTab.tabTitle = "Novo"
+        ntTab.tabTitle = catalog.labels.newShort
         ntTab.tabImage = UIImage(systemName: "books.vertical.fill")
 
         return CPTabBarTemplate(templates: [homeTab, otTab, ntTab])
@@ -63,31 +63,31 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
            let book = catalog.book(at: last.bookIdx),
            last.chapter >= 1, last.chapter <= book.chapters {
             let label = last.title.isEmpty ? "\(book.name) \(last.chapter)" : last.title
-            let item = CPListItem(text: label, detailText: "Continuar ouvindo")
+            let item = CPListItem(text: label, detailText: catalog.labels.resumeHint)
             item.handler = { [weak self] _, completion in
                 Task { @MainActor in
                     self?.startPlayback(book: book, chapter: last.chapter, catalog: catalog)
                     completion()
                 }
             }
-            sections.append(CPListSection(items: [item], header: "Continuar", sectionIndexTitle: nil))
+            sections.append(CPListSection(items: [item], header: catalog.labels.resume, sectionIndexTitle: nil))
         }
 
         if let psalms = catalog.psalmsBook {
-            let psalmsItem = CPListItem(text: psalms.name, detailText: "\(psalms.chapters) capítulos")
+            let psalmsItem = CPListItem(text: psalms.name, detailText: catalog.labels.chapterCount(psalms.chapters))
             psalmsItem.handler = { [weak self] _, completion in
                 Task { @MainActor in
                     self?.pushChapters(for: psalms, catalog: catalog)
                     completion()
                 }
             }
-            sections.append(CPListSection(items: [psalmsItem], header: "Acesso rápido", sectionIndexTitle: nil))
+            sections.append(CPListSection(items: [psalmsItem], header: catalog.labels.quickAccess, sectionIndexTitle: nil))
         }
 
         let downloaded = catalog.downloadedBooks()
         if !downloaded.isEmpty {
             let items = downloaded.prefix(12).map { book -> CPListItem in
-                let detail = book.chapters == 1 ? "1 capítulo" : "\(book.chapters) capítulos"
+                let detail = catalog.labels.chapterCount(book.chapters)
                 let item = CPListItem(text: book.name, detailText: detail)
                 item.handler = { [weak self] _, completion in
                     Task { @MainActor in
@@ -97,7 +97,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 }
                 return item
             }
-            sections.append(CPListSection(items: items, header: "Baixados", sectionIndexTitle: nil))
+            sections.append(CPListSection(items: items, header: catalog.labels.downloaded, sectionIndexTitle: nil))
         }
 
         return CPListTemplate(title: CarPlayBibleCatalog.artistName, sections: sections)
@@ -109,7 +109,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         catalog: CarPlayBibleCatalog
     ) -> CPListTemplate {
         let items = books.map { book -> CPListItem in
-            let detail = book.chapters == 1 ? "1 capítulo" : "\(book.chapters) capítulos"
+            let detail = catalog.labels.chapterCount(book.chapters)
             let item = CPListItem(text: book.name, detailText: detail)
             item.handler = { [weak self] _, completion in
                 Task { @MainActor in
@@ -125,7 +125,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func pushChapters(for book: CarPlayBibleCatalog.Book, catalog: CarPlayBibleCatalog) {
         let items = (1...book.chapters).map { chapter -> CPListItem in
             let isOffline = catalog.localAudioURL(for: book, chapter: chapter) != nil
-            let detail = isOffline ? "Baixado" : nil
+            let detail = isOffline ? catalog.labels.downloadedOne : nil
             let item = CPListItem(text: "\(book.name) \(chapter)", detailText: detail)
             item.handler = { [weak self] _, completion in
                 Task { @MainActor in
@@ -141,6 +141,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     private func startPlayback(book: CarPlayBibleCatalog.Book, chapter: Int, catalog: CarPlayBibleCatalog) {
         CarPlayPlaybackManager.shared.play(book: book, chapter: chapter, catalog: catalog)
-        interfaceController?.pushTemplate(CPNowPlayingTemplate.shared, animated: true, completion: nil)
+        // CarPlay raises an exception when a template already on screen is pushed again.
+        guard let interfaceController,
+              !interfaceController.templates.contains(where: { $0 === CPNowPlayingTemplate.shared }) else { return }
+        interfaceController.pushTemplate(CPNowPlayingTemplate.shared, animated: true, completion: nil)
     }
 }

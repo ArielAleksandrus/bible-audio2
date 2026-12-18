@@ -9,7 +9,7 @@ import {
   type OnStatusErrorCallbackData,
 } from '@dwbn/capacitor-plugin-playlist';
 
-import { AudioEngine } from './audio-engine';
+import { AudioEngine, CarQueueResolver } from './audio-engine';
 import { AudioDownloaderService } from './audio-downloader.service';
 import { AnalyticsService } from './analytics.service';
 import { Track } from '../models/track';
@@ -17,6 +17,9 @@ import { nativePlatform, nativeSafeUrl } from '../utils/platform.util';
 import { artworkUri } from '../storage/artwork';
 
 const ARTIST = 'Bíblia Narrada';
+
+/** Native trackId of a chapter queued by Android Auto: car:{bookIdx}:{chapter} (BibleCarMediaService.java). */
+const CAR_TRACK = /^car:(\d+):(\d+)$/;
 
 type PlaylistApi = Pick<typeof PlaylistPlugin,
   'setOptions' | 'initialize' | 'addListener' | 'setPlaylistItems' | 'playTrackByIndex' | 'replaceItem' |
@@ -55,6 +58,13 @@ export class NativeAudioEngine implements AudioEngine {
   private hasPreviousFlag = false;
   /** Bumped on every new playlist so stale status events / replacements are ignored. */
   private generation = 0;
+  /** The book Android Auto queued, while the native queue is the car's and not this engine's. */
+  private carBook: number | null = null;
+  private resolveCarQueue: CarQueueResolver | null = null;
+  private onCarQueue: (tracks: Track[]) => void = () => {};
+  private adoptingCar = false;
+  /** Replacing or clearing the native queue: what it still reports is about the old one. */
+  private changingQueue = 0;
   private ready: Promise<void>;
   private downloadSub: Subscription;
   /**
@@ -136,6 +146,16 @@ export class NativeAudioEngine implements AudioEngine {
     if (tracks.length === 0) return;
     await this.ready;
     const gen = ++this.generation;
+    this.changingQueue++;
+    try {
+      await this.replaceQueue(gen, tracks, startIndex, autoplay);
+    } finally {
+      this.changingQueue--;
+    }
+  }
+
+  private async replaceQueue(gen: number, tracks: Track[], startIndex: number, autoplay: boolean): Promise<void> {
+    this.carBook = null;
     this.playlist = tracks;
     this.index = startIndex;
     this.updateNavFlags();
@@ -182,6 +202,8 @@ export class NativeAudioEngine implements AudioEngine {
 
   stop(): void {
     this.generation++;
+    this.carBook = null;
+    this.changingQueue++;
     this.playlist = [];
     this.index = 0;
     this.updateNavFlags();
@@ -189,7 +211,7 @@ export class NativeAudioEngine implements AudioEngine {
     void this.ready.then(async () => {
       await this.Playlist.pause();
       await this.Playlist.clearAllItems();
-    });
+    }).finally(() => this.changingQueue--);
   }
 
   seekTo(seconds: number): void {
@@ -244,7 +266,46 @@ export class NativeAudioEngine implements AudioEngine {
 
   // === STATUS STREAM ===
 
+  connectCar(resolve: CarQueueResolver, onQueue: (tracks: Track[]) => void): void {
+    this.resolveCarQueue = resolve;
+    this.onCarQueue = onQueue;
+  }
+
+  /**
+   * The car put a book in the native queue (there is only one queue, shared):
+   * show it here as if it had been chosen in the app. Tried again at the next
+   * status event (one a second while playing) when the Bible isn't loaded yet.
+   */
+  private async adoptCarQueue(bookIdx: number, chapter: number, status: OnStatusCallbackData): Promise<void> {
+    if (this.adoptingCar || this.changingQueue || !this.resolveCarQueue) return;
+    this.adoptingCar = true;
+    try {
+      const gen = this.generation;
+      const tracks = await this.resolveCarQueue(bookIdx);
+      const index = tracks?.findIndex(t => t.chapter === chapter) ?? -1;
+      if (!tracks || index < 0 || gen !== this.generation || this.changingQueue) return;
+      this.generation++;
+      this.carBook = bookIdx;
+      this.playlist = tracks;
+      this.onCarQueue(tracks);
+      this.index = index;
+      this.updateNavFlags();
+      this.currentTrack$.next(tracks[index]);
+      this.timeUpdate$.next({ currentTime: 0, duration: 0 });
+      if (status.msgType !== RmxAudioStatusMessage.RMXSTATUS_TRACK_CHANGED) this.onStatus(status);
+    } catch (err) {
+      console.warn('NativeAudioEngine: could not follow the car queue', err);
+    } finally {
+      this.adoptingCar = false;
+    }
+  }
+
   private onStatus(status: OnStatusCallbackData): void {
+    const car = CAR_TRACK.exec(status.trackId ?? '');
+    if (car && Number(car[1]) !== this.carBook) {
+      void this.adoptCarQueue(Number(car[1]), Number(car[2]), status);
+      return;
+    }
     switch (status.msgType) {
       case RmxAudioStatusMessage.RMXSTATUS_TRACK_CHANGED: {
         const data = status.value as OnStatusTrackChangedData;
@@ -341,6 +402,12 @@ export class NativeAudioEngine implements AudioEngine {
 
   private indexFromTrackId(trackId: string | undefined): number | null {
     if (!trackId) return null;
+    const car = CAR_TRACK.exec(trackId);
+    if (car) {
+      if (Number(car[1]) !== this.carBook) return null;
+      const at = this.playlist.findIndex(t => t.chapter === Number(car[2]));
+      return at >= 0 ? at : null;
+    }
     const [gen, idx] = trackId.split(':');
     if (Number(gen) !== this.generation) return null;
     const n = Number(idx);

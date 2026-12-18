@@ -16,9 +16,79 @@ final class CarPlayPlaybackManager {
     private var currentCatalog: CarPlayBibleCatalog?
     private var endObserver: NSObjectProtocol?
     private var timeObserver: Any?
-    private var remoteCommandsRegistered = false
+    private var commandTargets: [(command: MPRemoteCommand, target: Any)] = []
+    private var wasPlayingWhenInterrupted = false
 
-    private init() {}
+    /// The app's own player (the playlist plugin) and this one are two players in
+    /// one process, so each tells the other when it takes over the audio. The
+    /// plugin's half is added by scripts/patch-playlist-plugin.mjs.
+    private static let carPlayWillPlay = Notification.Name("live.nlabs.bible.carPlayWillPlay")
+    private static let appWillPlay = Notification.Name("live.nlabs.bible.appWillPlay")
+
+    private init() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: Self.appWillPlay, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handOverToApp() }
+        }
+        center.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+                .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            let options = AVAudioSession.InterruptionOptions(
+                rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            )
+            MainActor.assumeIsolated {
+                self?.handleInterruption(type, shouldResume: options.contains(.shouldResume))
+            }
+        }
+    }
+
+    /// Stops the app's player and frees the car and lock-screen buttons from it.
+    /// Runs before this player registers its own.
+    private func takeOverFromApp() {
+        NotificationCenter.default.post(name: Self.carPlayWillPlay, object: nil)
+    }
+
+    /// The user started something on the phone: that player owns the buttons now.
+    private func handOverToApp() {
+        guard let player else { return }
+        player.pause()
+        removeObservers(from: player)
+        player.replaceCurrentItem(with: nil)
+        self.player = nil
+        currentBook = nil
+        currentCatalog = nil
+        wasPlayingWhenInterrupted = false
+        for entry in commandTargets {
+            entry.command.removeTarget(entry.target)
+        }
+        commandTargets = []
+    }
+
+    /// Phone calls and navigation prompts.
+    private func handleInterruption(_ type: AVAudioSession.InterruptionType?, shouldResume: Bool) {
+        guard isActive else { return }
+        switch type {
+        case .began:
+            wasPlayingWhenInterrupted = isPlaying
+            isPlaying = false
+            updateNowPlaying(isPlaying: false)
+        case .ended:
+            if wasPlayingWhenInterrupted && shouldResume {
+                play()
+            }
+            wasPlayingWhenInterrupted = false
+        default:
+            break
+        }
+    }
+
+    /// What the user asked for. The player's own rate is already 0 by the time
+    /// an interruption is announced.
+    private var isPlaying = false
 
     var isActive: Bool {
         player != nil && currentBook != nil
@@ -30,6 +100,7 @@ final class CarPlayPlaybackManager {
             return
         }
 
+        takeOverFromApp()
         configureAudioSession()
         registerRemoteCommandsIfNeeded()
 
@@ -48,15 +119,22 @@ final class CarPlayPlaybackManager {
         guard let activePlayer = player else { return }
         attachObservers(to: activePlayer, item: item)
         activePlayer.play()
+        isPlaying = true
         updateNowPlaying(isPlaying: true)
     }
 
     func play() {
+        guard isActive else { return }
+        configureAudioSession()
+        isPlaying = true
         player?.play()
         updateNowPlaying(isPlaying: true)
     }
 
     func pause() {
+        guard isActive else { return }
+        isPlaying = false
+        wasPlayingWhenInterrupted = false
         player?.pause()
         updateNowPlaying(isPlaying: false)
     }
@@ -76,6 +154,15 @@ final class CarPlayPlaybackManager {
         play(book: book, chapter: currentChapter + 1, catalog: catalog)
     }
 
+    private func chapterEnded() {
+        guard let book = currentBook, currentChapter < book.chapters else {
+            isPlaying = false
+            updateNowPlaying(isPlaying: false)
+            return
+        }
+        nextChapter()
+    }
+
     func previousChapter() {
         guard let book = currentBook, let catalog = currentCatalog,
               currentChapter > 1 else { return }
@@ -89,42 +176,44 @@ final class CarPlayPlaybackManager {
     }
 
     private func registerRemoteCommandsIfNeeded() {
-        guard !remoteCommandsRegistered else { return }
-        remoteCommandsRegistered = true
-
         let center = MPRemoteCommandCenter.shared()
-        center.playCommand.isEnabled = true
-        center.playCommand.addTarget { [weak self] _ in
+        // The app's player turns this one off when it lets the buttons go.
+        center.changePlaybackPositionCommand.isEnabled = true
+        guard commandTargets.isEmpty else { return }
+
+        func register(
+            _ command: MPRemoteCommand,
+            _ handler: @escaping (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus
+        ) {
+            command.isEnabled = true
+            commandTargets.append((command, command.addTarget(handler: handler)))
+        }
+        register(center.playCommand) { [weak self] _ in
             Task { @MainActor in self?.play() }
             return .success
         }
 
-        center.pauseCommand.isEnabled = true
-        center.pauseCommand.addTarget { [weak self] _ in
+        register(center.pauseCommand) { [weak self] _ in
             Task { @MainActor in self?.pause() }
             return .success
         }
 
-        center.togglePlayPauseCommand.isEnabled = true
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+        register(center.togglePlayPauseCommand) { [weak self] _ in
             Task { @MainActor in self?.togglePlayPause() }
             return .success
         }
 
-        center.nextTrackCommand.isEnabled = true
-        center.nextTrackCommand.addTarget { [weak self] _ in
+        register(center.nextTrackCommand) { [weak self] _ in
             Task { @MainActor in self?.nextChapter() }
             return .success
         }
 
-        center.previousTrackCommand.isEnabled = true
-        center.previousTrackCommand.addTarget { [weak self] _ in
+        register(center.previousTrackCommand) { [weak self] _ in
             Task { @MainActor in self?.previousChapter() }
             return .success
         }
 
-        center.changePlaybackPositionCommand.isEnabled = true
-        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+        register(center.changePlaybackPositionCommand) { [weak self] event in
             guard let posEvent = event as? MPChangePlaybackPositionCommandEvent else {
                 return .commandFailed
             }
@@ -144,7 +233,7 @@ final class CarPlayPlaybackManager {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.nextChapter()
+                self?.chapterEnded()
             }
         }
 

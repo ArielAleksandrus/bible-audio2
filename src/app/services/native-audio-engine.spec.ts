@@ -304,4 +304,60 @@ describe('NativeAudioEngine', () => {
     expect(plugin.Playlist.skipBack).not.toHaveBeenCalled();
     expect(plugin.Playlist.seekTo).toHaveBeenCalledWith({ position: 42 });
   });
+
+  describe('chapters chosen on Android Auto', () => {
+    const book = [track('m1', 1), track('m2', 2), track('m3', 3)];
+    const playing = (trackId: string) => plugin.emit({
+      msgType: RmxAudioStatusMessage.RMXSTATUS_PLAYING, trackId, value: { currentPosition: 5, duration: 100 },
+    });
+
+    it('show up in the app, which then follows the car', async () => {
+      const onQueue = vi.fn();
+      engine.connectCar(async () => book, onQueue);
+      await start();
+
+      playing('car:40:2');
+      await vi.waitFor(() => expect(engine.currentTrack$.value).toBe(book[1]));
+      expect(onQueue).toHaveBeenCalledWith(book);
+      expect(engine.isPlaying$.value).toBe(true);
+      expect(engine.timeUpdate$.value.currentTime).toBe(5);
+
+      plugin.emit({
+        msgType: RmxAudioStatusMessage.RMXSTATUS_TRACK_CHANGED, trackId: 'car:40:3',
+        value: { currentItem: { trackId: 'car:40:3' }, hasNext: false, hasPrevious: true },
+      });
+      expect(engine.currentTrack$.value).toBe(book[2]);
+      expect(engine.hasNext()).toBe(false);
+    });
+
+    it('wait for the Bible to load', async () => {
+      let tracks: Track[] | undefined;
+      const resolve = vi.fn(async () => tracks);
+      engine.connectCar(resolve, vi.fn());
+      await start();
+      playing('car:40:1');
+      await vi.waitFor(() => expect(resolve).toHaveBeenCalledTimes(1));
+      await Promise.resolve();
+      tracks = book;
+      await vi.waitFor(() => {
+        playing('car:40:1');
+        expect(engine.currentTrack$.value).toBe(book[0]);
+      });
+    });
+
+    it('do not come back while the app is replacing them', async () => {
+      const resolve = vi.fn(async () => book);
+      engine.connectCar(resolve, vi.fn());
+      let release!: () => void;
+      plugin.Playlist.setPlaylistItems.mockImplementationOnce(() => new Promise<void>(r => (release = r)) as never);
+      const mine = [track('a1', 1)];
+      const started = engine.playPlaylist(mine, 0);
+      await vi.waitFor(() => expect(plugin.Playlist.setPlaylistItems).toHaveBeenCalled());
+      playing('car:40:2');
+      release();
+      await started;
+      expect(resolve).not.toHaveBeenCalled();
+      expect(engine.currentTrack$.value).toBe(mine[0]);
+    });
+  });
 });

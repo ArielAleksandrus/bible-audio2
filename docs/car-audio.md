@@ -6,15 +6,21 @@ Este documento descreve a integração nativa do **Bíblia Narrada** com **Andro
 
 O catálogo exibido no carro é sincronizado automaticamente pelo serviço Angular `CarCatalogSyncService` (`src/app/services/car-catalog-sync.service.ts`) para o arquivo `car-catalog.json` no armazenamento privado do app (`Directory.Data` no Android e `Directory.LibraryNoCloud` no iOS).
 
-- Reflete o idioma, a versão, o narrador, o formato de áudio (`.mp3`/`.m4a`) e o último capítulo ouvido.
-- Se o app ainda não tiver gravado `car-catalog.json`, tanto Android Auto quanto CarPlay usam um catálogo embutido com todos os 66 livros (ARA em português).
+- Reflete o idioma, a versão, o narrador, o formato de áudio (`.mp3`/`.m4a`) e o último capítulo ouvido (guardado em `localStorage`, para o **Continuar** não sumir ao reabrir o app) e os textos da tela do carro no idioma da Bíblia em uso (`src/app/data/car-labels.ts`).
+- Se o app ainda não tiver gravado `car-catalog.json`, tanto Android Auto quanto CarPlay usam um catálogo embutido com todos os 66 livros (OTB em português).
 - A reprodução resolve **primeiro arquivos baixados offline** em `audios/` e faz fallback para a CDN R2.
 
 ## 2. Android Auto
 
 - `android/app/src/main/res/xml/automotive_app_desc.xml`: declara suporte a mídia (`<uses name="media" />`).
-- `android/app/src/main/AndroidManifest.xml`: registra o `meta-data` `com.google.android.gms.car.application` e expõe `BibleCarMediaService` com os intent filters `androidx.media3.session.MediaLibraryService`, `android.media.browse.MediaBrowserService` e `android.intent.action.MEDIA_BUTTON`.
+- `android/app/src/main/AndroidManifest.xml`: registra o `meta-data` `com.google.android.gms.car.application` e expõe `BibleCarMediaService` com os intent filters `androidx.media3.session.MediaLibraryService` e `android.media.browse.MediaBrowserService`.
 - `BibleCarMediaService` + `BibleCarCatalog`: árvore de navegação com **Continuar**, **Baixados** (quando houver arquivos offline), **Salmos**, **Antigo Testamento** e **Novo Testamento**, além de busca por voz/texto (ex.: *"Salmos 23"*, *"João 3"*). Ao tocar um capítulo, o livro inteiro é enfileirado a partir daquele capítulo para avanço automático.
+
+### Um player só, no celular e no carro
+
+`BibleCarMediaService` não toca nada por conta própria. O capítulo escolhido no carro entra na fila do plugin de playlist (`PlaylistManager`), a mesma que o app usa, com ids `car:{livro}:{capítulo}`; o `NativeAudioEngine` reconhece esses ids e mostra o livro no player do app. O player do plugin só existe enquanto o `MediaService` dele está de pé, então a sessão do carro é reapontada quando ele nasce e antes de ser liberado (`PlaylistManager.playerObserver`, acrescentado por `scripts/patch-playlist-plugin.mjs`). A notificação é só a do plugin.
+
+Limite conhecido: com o app fechado, o que é ouvido no carro não atualiza o **Continuar**.
 
 ### Correção do bug do botão de pausa no Android Auto
 
@@ -33,11 +39,15 @@ O catálogo exibido no carro é sincronizado automaticamente pelo serviço Angul
 - `ios/App/App/CarPlayBibleCatalog.swift` e `CarPlayPlaybackManager.swift`: catálogo offline-first e reprodução via `AVPlayer` + `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`.
 - `ios/App/App.xcodeproj/project.pbxproj`: novos arquivos Swift já incluídos no target `App`.
 
+### Dois players no iPhone
+
+No CarPlay o app pode abrir sem a WebView, então ele tem um player próprio. Os dois se avisam por `NotificationCenter` (`live.nlabs.bible.carPlayWillPlay` e `live.nlabs.bible.appWillPlay`; a metade do plugin vem do script de patch): quando um começa, o outro para e solta os botões do carro e da tela bloqueada.
+
 ### Etapas pendentes na conta Apple Developer (antes de publicar com CarPlay)
 
 O entitlement `com.apple.developer.carplay-audio` é restrito pela Apple e **não** foi ativado ainda em `ios/App/App/App.entitlements` para não quebrar a assinatura atual no Codemagic enquanto a Apple não aprova o pedido.
 
-1. **Solicitar o entitlement à Apple**: acesse https://developer.apple.com/contact/carplay/ com a conta de desenvolvedor dona do App ID `live.nlabs.bible` e peça **CarPlay Audio App** (`com.apple.developer.carplay-audio`).
+1. **Solicitar o entitlement à Apple** (pedido enviado em 18/12/2026, aguardando resposta): acesse https://developer.apple.com/contact/carplay/ com a conta de desenvolvedor dona do App ID `live.nlabs.bible` e peça **CarPlay Audio App** (`com.apple.developer.carplay-audio`).
 2. **Habilitar no App ID**: após a aprovação da Apple, abra *Certificates, Identifiers & Profiles → Identifiers → live.nlabs.bible*, aba *Additional Capabilities*, marque **CarPlay Audio App** e salve.
 3. **Regenerar Provisioning Profiles**: recrie o perfil de distribuição App Store (e o de desenvolvimento, se testar via Xcode) para `live.nlabs.bible` contendo o novo entitlement e atualize o perfil no Codemagic (*Team settings → Code signing identities*).
 4. **Ativar em `ios/App/App/App.entitlements`**: descomente as linhas já preparadas no arquivo:

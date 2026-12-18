@@ -10,6 +10,7 @@ import androidx.media3.common.MediaMetadata;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -29,7 +30,7 @@ import java.util.regex.Pattern;
  *
  * <p>Reads {@code car-catalog.json} written by the Angular app (in {@code Context.getFilesDir()})
  * so the car screen always matches the user's selected language, version, narrator and last-played
- * chapter. Falls back to the bundled 66-book Portuguese ARA catalog if the app has not synced yet.
+ * chapter. Falls back to the bundled 66-book Portuguese OTB catalog if the app has not synced yet.
  *
  * <p>Audio URIs resolve offline-first from {@code <filesDir>/audios/} before falling back to the
  * R2 CDN.
@@ -48,10 +49,12 @@ public final class BibleCarCatalog {
     public static final String CATALOG_FILE_NAME = "car-catalog.json";
     public static final String AUDIO_DIR_NAME = "audios";
     public static final String DEFAULT_CDN_BASE =
-            "https://pub-7db5ca77d7e14ca79a36013b9fc40870.r2.dev/audios/pt/ARA/";
+            "https://pub-7db5ca77d7e14ca79a36013b9fc40870.r2.dev/audios/pt/OTB/";
     public static final String ARTIST_NAME = "Bíblia Narrada";
 
-    private static final Pattern SEARCH_CHAPTER_PATTERN = Pattern.compile("^(.*?)\\s+(\\d+)\\s*$");
+    private static final Pattern SEARCH_CHAPTER_PATTERN = Pattern.compile(
+            "^(.+?)\\s*(?:cap[ií]tulo|chapter|第)?\\s*(\\d+)\\s*(?:章|篇|編)?\\s*$",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     public static final class Book {
         public final int index;
@@ -95,7 +98,44 @@ public final class BibleCarCatalog {
         }
     }
 
+    /** The car screen's own texts, in the language of the Bible in use (src/app/data/car-labels.ts). */
+    public static final class Labels {
+        public final String resume;
+        public final String downloaded;
+        public final String offline;
+        public final String oldTestament;
+        public final String newTestament;
+        public final String oneChapter;
+        public final String chapters;
+        public final String books;
+
+        Labels(@Nullable JSONObject o) {
+            resume = text(o, "resume", "Continuar");
+            downloaded = text(o, "downloaded", "Baixados");
+            offline = text(o, "offline", "Disponíveis sem internet");
+            oldTestament = text(o, "oldTestament", "Antigo Testamento");
+            newTestament = text(o, "newTestament", "Novo Testamento");
+            oneChapter = text(o, "oneChapter", "1 capítulo");
+            chapters = text(o, "chapters", "{n} capítulos");
+            books = text(o, "books", "{n} livros");
+        }
+
+        private static String text(@Nullable JSONObject o, String key, String fallback) {
+            String value = o == null ? "" : o.optString(key, "");
+            return value.isEmpty() ? fallback : value;
+        }
+
+        String chapterCount(int n) {
+            return n == 1 ? oneChapter : chapters.replace("{n}", String.valueOf(n));
+        }
+
+        String bookCount(int n) {
+            return books.replace("{n}", String.valueOf(n));
+        }
+    }
+
     private final File filesDir;
+    private final Labels labels;
     private final String version;
     private final String versionLabel;
     @Nullable
@@ -118,8 +158,10 @@ public final class BibleCarCatalog {
             String ext,
             String cdnBase,
             @Nullable LastPlayed lastPlayed,
-            List<Book> books
+            List<Book> books,
+            Labels labels
     ) {
+        this.labels = labels;
         this.filesDir = filesDir;
         this.version = version;
         this.versionLabel = versionLabel;
@@ -153,7 +195,7 @@ public final class BibleCarCatalog {
                         return parsed;
                     }
                 } catch (Exception ignored) {
-                    // Fall back to default Portuguese ARA catalog.
+                    // Fall back to the bundled Portuguese OTB catalog.
                 }
             }
         }
@@ -164,7 +206,7 @@ public final class BibleCarCatalog {
     public static BibleCarCatalog parseJson(@NonNull String json, @Nullable File filesDir) {
         try {
             JSONObject obj = new JSONObject(json);
-            String version = obj.optString("version", "ara");
+            String version = obj.optString("version", "otb");
             String versionLabel = obj.optString("versionLabel", version.toUpperCase(Locale.ROOT));
             String narrator = obj.has("narrator") && !obj.isNull("narrator") ? obj.optString("narrator", null) : null;
             String defaultNarrator = obj.has("defaultNarrator") && !obj.isNull("defaultNarrator")
@@ -202,7 +244,8 @@ public final class BibleCarCatalog {
                     parsedBooks.add(new Book(index, iso, abbrev, name, chapters, "OT".equalsIgnoreCase(testament)));
                 }
             }
-            return new BibleCarCatalog(filesDir, version, versionLabel, narrator, defaultNarrator, ext, cdnBase, last, parsedBooks);
+            return new BibleCarCatalog(filesDir, version, versionLabel, narrator, defaultNarrator, ext, cdnBase, last, parsedBooks,
+                    new Labels(obj.optJSONObject("labels")));
         } catch (Exception e) {
             return null;
         }
@@ -212,14 +255,15 @@ public final class BibleCarCatalog {
     public static BibleCarCatalog defaultCatalog(@Nullable File filesDir) {
         return new BibleCarCatalog(
                 filesDir,
-                "ara",
-                "Almeida Revista e Atualizada",
+                "otb",
+                "Português - OTB",
                 null,
                 null,
                 "mp3",
                 DEFAULT_CDN_BASE,
                 null,
-                buildDefaultPortugueseBooks()
+                buildDefaultPortugueseBooks(),
+                new Labels(null)
         );
     }
 
@@ -249,7 +293,7 @@ public final class BibleCarCatalog {
                             : lastPlayed.title;
                     roots.add(buildPlayableChapterItem(
                             RECENT_ID,
-                            "Continuar: " + title,
+                            labels.resume + ": " + title,
                             b.name,
                             resolveAudioUriString(b, lastPlayed.chapter)
                     ));
@@ -258,8 +302,8 @@ public final class BibleCarCatalog {
             if (!getDownloadedBooks().isEmpty()) {
                 roots.add(buildBrowsableItem(
                         DOWNLOADED_ID,
-                        "Baixados",
-                        "Disponíveis offline",
+                        labels.downloaded,
+                        labels.offline,
                         MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS
                 ));
             }
@@ -268,20 +312,20 @@ public final class BibleCarCatalog {
                 roots.add(buildBrowsableItem(
                         PSALMS_ID,
                         psalms.name,
-                        psalms.chapters + " capítulos",
+                        labels.chapterCount(psalms.chapters),
                         MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS
                 ));
             }
             roots.add(buildBrowsableItem(
                     OT_ID,
-                    "Antigo Testamento",
-                    countTestament(true) + " livros",
+                    labels.oldTestament,
+                    labels.bookCount(countTestament(true)),
                     MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS
             ));
             roots.add(buildBrowsableItem(
                     NT_ID,
-                    "Novo Testamento",
-                    countTestament(false) + " livros",
+                    labels.newTestament,
+                    labels.bookCount(countTestament(false)),
                     MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS
             ));
             return roots;
@@ -423,18 +467,20 @@ public final class BibleCarCatalog {
         }
 
         String normQuery = normalize(bookQuery);
+        // The book called exactly that comes first: "Jó" must not open Josué,
+        // nor "João" open 1 João.
         List<MediaItem> results = new ArrayList<>();
+        List<MediaItem> partial = new ArrayList<>();
         for (Book b : books) {
             String normName = normalize(b.name);
             String normAbbrev = normalize(b.abbrev);
             if (normName.contains(normQuery) || normAbbrev.equals(normQuery)) {
-                if (requestedChapter != null && requestedChapter >= 1 && requestedChapter <= b.chapters) {
-                    results.add(buildChapterItem(b, requestedChapter));
-                } else {
-                    results.add(buildChapterItem(b, 1));
-                }
+                boolean valid = requestedChapter != null && requestedChapter >= 1 && requestedChapter <= b.chapters;
+                MediaItem item = buildChapterItem(b, valid ? requestedChapter : 1);
+                (normName.equals(normQuery) ? results : partial).add(item);
             }
         }
+        results.addAll(partial);
         return results;
     }
 
@@ -558,7 +604,7 @@ public final class BibleCarCatalog {
         return buildBrowsableItem(
                 BOOK_PREFIX + book.index,
                 book.name,
-                book.chapters == 1 ? "1 capítulo" : (book.chapters + " capítulos"),
+                labels.chapterCount(book.chapters),
                 MediaMetadata.MEDIA_TYPE_ALBUM
         );
     }
@@ -641,36 +687,42 @@ public final class BibleCarCatalog {
 
     private static String readUtf8(File file) throws IOException {
         try (FileInputStream fis = new FileInputStream(file)) {
-            byte[] bytes = fis.readAllBytes();
-            return new String(bytes, StandardCharsets.UTF_8);
+            // Not InputStream.readAllBytes(): it only exists from Android 13 on.
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = fis.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         }
     }
 
     private static List<Book> buildDefaultPortugueseBooks() {
         Object[][] raw = new Object[][]{
-                {"GEN", "gn", "Gênesis", 50}, {"EXO", "ex", "Êxodo", 40}, {"LEV", "lv", "Levítico", 27},
-                {"NUM", "nm", "Números", 36}, {"DEU", "dt", "Deuteronômio", 34}, {"JOS", "js", "Josué", 24},
-                {"JDG", "jz", "Juízes", 21}, {"RUT", "rt", "Rute", 4}, {"1SA", "1sm", "1 Samuel", 31},
-                {"2SA", "2sm", "2 Samuel", 24}, {"1KI", "1rs", "1 Reis", 22}, {"2KI", "2rs", "2 Reis", 25},
-                {"1CH", "1cr", "1 Crônicas", 29}, {"2CH", "2cr", "2 Crônicas", 36}, {"EZR", "ed", "Esdras", 10},
-                {"NEH", "ne", "Neemias", 13}, {"EST", "et", "Ester", 10}, {"JOB", "jó", "Jó", 42},
-                {"PSA", "sl", "Salmos", 150}, {"PRO", "pv", "Provérbios", 31}, {"ECC", "ec", "Eclesiastes", 12},
-                {"SNG", "ct", "Cantares", 8}, {"ISA", "is", "Isaías", 66}, {"JER", "jr", "Jeremias", 52},
-                {"LAM", "lm", "Lamentações", 5}, {"EZK", "ez", "Ezequiel", 48}, {"DAN", "dn", "Daniel", 12},
-                {"HOS", "os", "Oséias", 14}, {"JOL", "jl", "Joel", 3}, {"AMO", "am", "Amós", 9},
-                {"OBA", "ob", "Obadias", 1}, {"JON", "jn", "Jonas", 4}, {"MIC", "mq", "Miquéias", 7},
-                {"NAM", "na", "Naum", 3}, {"HAB", "hc", "Habacuque", 3}, {"ZEP", "sf", "Sofonias", 3},
-                {"HAG", "ag", "Ageu", 2}, {"ZEC", "zc", "Zacarias", 14}, {"MAL", "ml", "Malaquias", 4},
-                {"MAT", "mt", "Mateus", 28}, {"MRK", "mc", "Marcos", 16}, {"LUK", "lc", "Lucas", 24},
-                {"JHN", "jo", "João", 21}, {"ACT", "at", "Atos", 28}, {"ROM", "rm", "Romanos", 16},
-                {"1CO", "1co", "1 Coríntios", 16}, {"2CO", "2co", "2 Coríntios", 13}, {"GAL", "gl", "Gálatas", 6},
-                {"EPH", "ef", "Efésios", 6}, {"PHP", "fp", "Filipenses", 4}, {"COL", "cl", "Colossenses", 4},
-                {"1TH", "1ts", "1 Tessalonicenses", 5}, {"2TH", "2ts", "2 Tessalonicenses", 3},
-                {"1TI", "1tm", "1 Timóteo", 6}, {"2TI", "2tm", "2 Timóteo", 4}, {"TIT", "tt", "Tito", 3},
-                {"PHM", "fm", "Filemom", 1}, {"HEB", "hb", "Hebreus", 13}, {"JAS", "tg", "Tiago", 5},
-                {"1PE", "1pe", "1 Pedro", 5}, {"2PE", "2pe", "2 Pedro", 3}, {"1JN", "1jo", "1 João", 5},
-                {"2JN", "2jo", "2 João", 1}, {"3JN", "3jo", "3 João", 1}, {"JUD", "jd", "Judas", 1},
-                {"REV", "ap", "Apocalipse", 22}
+                {"GEN", "Gn", "Gênesis", 50}, {"EXO", "Êx", "Êxodo", 40}, {"LEV", "Lv", "Levítico", 27},
+                {"NUM", "Nm", "Números", 36}, {"DEU", "Dt", "Deuteronômio", 34}, {"JOS", "Js", "Josué", 24},
+                {"JDG", "Jz", "Juízes", 21}, {"RUT", "Rt", "Rute", 4}, {"1SA", "1Sm", "1 Samuel", 31},
+                {"2SA", "2Sm", "2 Samuel", 24}, {"1KI", "1Rs", "1 Reis", 22}, {"2KI", "2Rs", "2 Reis", 25},
+                {"1CH", "1Cr", "1 Crônicas", 29}, {"2CH", "2Cr", "2 Crônicas", 36}, {"EZR", "Ed", "Esdras", 10},
+                {"NEH", "Ne", "Neemias", 13}, {"EST", "Et", "Ester", 10}, {"JOB", "Jó", "Jó", 42},
+                {"PSA", "Sl", "Salmos", 150}, {"PRO", "Pv", "Provérbios", 31}, {"ECC", "Ec", "Eclesiastes", 12},
+                {"SNG", "Ct", "Cânticos", 8}, {"ISA", "Is", "Isaías", 66}, {"JER", "Jr", "Jeremias", 52},
+                {"LAM", "Lm", "Lamentações", 5}, {"EZK", "Ez", "Ezequiel", 48}, {"DAN", "Dn", "Daniel", 12},
+                {"HOS", "Os", "Oséias", 14}, {"JOL", "Jl", "Joel", 3}, {"AMO", "Am", "Amós", 9},
+                {"OBA", "Ob", "Obadias", 1}, {"JON", "Jn", "Jonas", 4}, {"MIC", "Mq", "Miquéias", 7},
+                {"NAM", "Na", "Naum", 3}, {"HAB", "Hc", "Habacuque", 3}, {"ZEP", "Sf", "Sofonias", 3},
+                {"HAG", "Ag", "Ageu", 2}, {"ZEC", "Zc", "Zacarias", 14}, {"MAL", "Ml", "Malaquias", 4},
+                {"MAT", "Mt", "Mateus", 28}, {"MRK", "Mc", "Marcos", 16}, {"LUK", "Lc", "Lucas", 24},
+                {"JHN", "Jo", "João", 21}, {"ACT", "At", "Atos", 28}, {"ROM", "Rm", "Romanos", 16},
+                {"1CO", "1Co", "1 Coríntios", 16}, {"2CO", "2Co", "2 Coríntios", 13}, {"GAL", "Gl", "Gálatas", 6},
+                {"EPH", "Ef", "Efésios", 6}, {"PHP", "Fp", "Filipenses", 4}, {"COL", "Cl", "Colossenses", 4},
+                {"1TH", "1Ts", "1 Tessalonicenses", 5}, {"2TH", "2Ts", "2 Tessalonicenses", 3},
+                {"1TI", "1Tm", "1 Timóteo", 6}, {"2TI", "2Tm", "2 Timóteo", 4}, {"TIT", "Tt", "Tito", 3},
+                {"PHM", "Fm", "Filemom", 1}, {"HEB", "Hb", "Hebreus", 13}, {"JAS", "Tg", "Tiago", 5},
+                {"1PE", "1Pe", "1 Pedro", 5}, {"2PE", "2Pe", "2 Pedro", 3}, {"1JN", "1Jo", "1 João", 5},
+                {"2JN", "2Jo", "2 João", 1}, {"3JN", "3Jo", "3 João", 1}, {"JUD", "Jd", "Judas", 1},
+                {"REV", "Ap", "Apocalipse", 22}
         };
         List<Book> list = new ArrayList<>(raw.length);
         for (int i = 0; i < raw.length; i++) {

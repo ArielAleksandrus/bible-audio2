@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Bible } from '@arielaleksandrus/bible-picker';
 
+import { UI_LANGUAGES } from '../data/bible-catalog';
+import { carLabels } from '../data/car-labels';
 import { buildCarCatalogSnapshot } from './car-catalog-sync.service';
 
 describe('buildCarCatalogSnapshot', () => {
@@ -35,6 +37,20 @@ describe('buildCarCatalogSnapshot', () => {
       testament: 'OT',
     });
     expect(snap.lastPlayed?.trackId).toBe('ara-gn-2');
+  });
+
+  it('keeps "Continue" across versions, renamed in the Bible in use', () => {
+    const last = { bookIdx: 1, chapter: 2, title: 'Exodus 2', trackId: 'otb-Ex-2' };
+    expect(buildCarCatalogSnapshot(sampleBible, undefined, last).lastPlayed)
+      .toEqual({ bookIdx: 1, chapter: 2, title: 'Êxodo 2', trackId: 'ara-ex-2' });
+    expect(buildCarCatalogSnapshot(sampleBible, undefined, { ...last, chapter: 9 }).lastPlayed).toBeUndefined();
+  });
+
+  it('sends the car texts in the language of the Bible', () => {
+    expect(buildCarCatalogSnapshot(sampleBible, undefined).labels.oldTestament).toBe('Antigo Testamento');
+    expect(buildCarCatalogSnapshot({ ...sampleBible, language: 'en' }, undefined).labels.oldTestament).toBe('Old Testament');
+    for (const lang of UI_LANGUAGES) expect(carLabels(lang).chapters).toContain('{n}');
+    expect(new Set(UI_LANGUAGES.map(l => carLabels(l).newTestament)).size).toBe(UI_LANGUAGES.length);
   });
 
   it('marks books at index >= 39 as NT', () => {

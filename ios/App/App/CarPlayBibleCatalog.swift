@@ -1,7 +1,7 @@
 import Foundation
 
 /// Loads the Bible catalog synced by the Angular app (`Library/NoCloud/car-catalog.json`)
-/// for CarPlay browsing and playback, falling back to the bundled 66-book Portuguese ARA
+/// for CarPlay browsing and playback, falling back to the bundled 66-book Portuguese OTB
 /// catalog when the app has not synced yet.
 struct CarPlayBibleCatalog: Sendable {
     struct Book: Sendable {
@@ -20,10 +20,46 @@ struct CarPlayBibleCatalog: Sendable {
         let trackId: String
     }
 
+    /// The car screen's own texts, in the language of the Bible in use (src/app/data/car-labels.ts).
+    struct Labels: Sendable {
+        let resume: String
+        let resumeHint: String
+        let home: String
+        let quickAccess: String
+        let downloaded: String
+        let downloadedOne: String
+        let oldTestament: String
+        let newTestament: String
+        let oldShort: String
+        let newShort: String
+        let oneChapter: String
+        let chapters: String
+
+        /// `raw` is the catalog's `labels`; whatever it lacks stays in Portuguese.
+        init(_ raw: [String: String] = [:]) {
+            resume = raw["resume"] ?? "Continuar"
+            resumeHint = raw["resumeHint"] ?? "Continuar ouvindo"
+            home = raw["home"] ?? "Início"
+            quickAccess = raw["quickAccess"] ?? "Acesso rápido"
+            downloaded = raw["downloaded"] ?? "Baixados"
+            downloadedOne = raw["downloadedOne"] ?? "Baixado"
+            oldTestament = raw["oldTestament"] ?? "Antigo Testamento"
+            newTestament = raw["newTestament"] ?? "Novo Testamento"
+            oldShort = raw["oldShort"] ?? "Antigo"
+            newShort = raw["newShort"] ?? "Novo"
+            oneChapter = raw["oneChapter"] ?? "1 capítulo"
+            chapters = raw["chapters"] ?? "{n} capítulos"
+        }
+
+        func chapterCount(_ n: Int) -> String {
+            n == 1 ? oneChapter : chapters.replacingOccurrences(of: "{n}", with: String(n))
+        }
+    }
+
     static let artistName = "Bíblia Narrada"
     static let catalogFileName = "car-catalog.json"
     static let audioDirName = "audios"
-    static let defaultCdnBase = "https://pub-7db5ca77d7e14ca79a36013b9fc40870.r2.dev/audios/pt/ARA/"
+    static let defaultCdnBase = "https://pub-7db5ca77d7e14ca79a36013b9fc40870.r2.dev/audios/pt/OTB/"
 
     let baseDir: URL?
     let version: String
@@ -34,6 +70,7 @@ struct CarPlayBibleCatalog: Sendable {
     let cdnBase: String
     let lastPlayed: LastPlayed?
     let books: [Book]
+    let labels: Labels
 
     var oldTestamentBooks: [Book] { books.filter { $0.isOldTestament } }
     var newTestamentBooks: [Book] { books.filter { !$0.isOldTestament } }
@@ -87,6 +124,7 @@ struct CarPlayBibleCatalog: Sendable {
             let cdnBase: String?
             let lastPlayed: RawLastPlayed?
             let books: [RawBook]?
+            let labels: [String: String]?
         }
 
         guard let raw = try? JSONDecoder().decode(RawCatalog.self, from: jsonData),
@@ -94,7 +132,7 @@ struct CarPlayBibleCatalog: Sendable {
             return nil
         }
 
-        let version = raw.version ?? "ara"
+        let version = raw.version ?? "otb"
         let cdn = raw.cdnBase ?? defaultCdnBase
         let normalizedCdn = cdn.hasSuffix("/") ? cdn : cdn + "/"
         let books = rawBooks.compactMap { b -> Book? in
@@ -119,21 +157,23 @@ struct CarPlayBibleCatalog: Sendable {
             ext: raw.ext ?? "mp3",
             cdnBase: normalizedCdn,
             lastPlayed: lp,
-            books: books
+            books: books,
+            labels: Labels(raw.labels ?? [:])
         )
     }
 
     static func defaultCatalog(baseDir: URL?) -> CarPlayBibleCatalog {
         CarPlayBibleCatalog(
             baseDir: baseDir,
-            version: "ara",
-            versionLabel: "Almeida Revista e Atualizada",
+            version: "otb",
+            versionLabel: "Português - OTB",
             narrator: nil,
             defaultNarrator: nil,
             ext: "mp3",
             cdnBase: defaultCdnBase,
             lastPlayed: nil,
-            books: defaultPortugueseBooks()
+            books: defaultPortugueseBooks(),
+            labels: Labels()
         )
     }
 
@@ -216,29 +256,29 @@ struct CarPlayBibleCatalog: Sendable {
 
     private static func defaultPortugueseBooks() -> [Book] {
         let raw: [(String, String, String, Int)] = [
-            ("GEN", "gn", "Gênesis", 50), ("EXO", "ex", "Êxodo", 40), ("LEV", "lv", "Levítico", 27),
-            ("NUM", "nm", "Números", 36), ("DEU", "dt", "Deuteronômio", 34), ("JOS", "js", "Josué", 24),
-            ("JDG", "jz", "Juízes", 21), ("RUT", "rt", "Rute", 4), ("1SA", "1sm", "1 Samuel", 31),
-            ("2SA", "2sm", "2 Samuel", 24), ("1KI", "1rs", "1 Reis", 22), ("2KI", "2rs", "2 Reis", 25),
-            ("1CH", "1cr", "1 Crônicas", 29), ("2CH", "2cr", "2 Crônicas", 36), ("EZR", "ed", "Esdras", 10),
-            ("NEH", "ne", "Neemias", 13), ("EST", "et", "Ester", 10), ("JOB", "jó", "Jó", 42),
-            ("PSA", "sl", "Salmos", 150), ("PRO", "pv", "Provérbios", 31), ("ECC", "ec", "Eclesiastes", 12),
-            ("SNG", "ct", "Cantares", 8), ("ISA", "is", "Isaías", 66), ("JER", "jr", "Jeremias", 52),
-            ("LAM", "lm", "Lamentações", 5), ("EZK", "ez", "Ezequiel", 48), ("DAN", "dn", "Daniel", 12),
-            ("HOS", "os", "Oséias", 14), ("JOL", "jl", "Joel", 3), ("AMO", "am", "Amós", 9),
-            ("OBA", "ob", "Obadias", 1), ("JON", "jn", "Jonas", 4), ("MIC", "mq", "Miquéias", 7),
-            ("NAM", "na", "Naum", 3), ("HAB", "hc", "Habacuque", 3), ("ZEP", "sf", "Sofonias", 3),
-            ("HAG", "ag", "Ageu", 2), ("ZEC", "zc", "Zacarias", 14), ("MAL", "ml", "Malaquias", 4),
-            ("MAT", "mt", "Mateus", 28), ("MRK", "mc", "Marcos", 16), ("LUK", "lc", "Lucas", 24),
-            ("JHN", "jo", "João", 21), ("ACT", "at", "Atos", 28), ("ROM", "rm", "Romanos", 16),
-            ("1CO", "1co", "1 Coríntios", 16), ("2CO", "2co", "2 Coríntios", 13), ("GAL", "gl", "Gálatas", 6),
-            ("EPH", "ef", "Efésios", 6), ("PHP", "fp", "Filipenses", 4), ("COL", "cl", "Colossenses", 4),
-            ("1TH", "1ts", "1 Tessalonicenses", 5), ("2TH", "2ts", "2 Tessalonicenses", 3),
-            ("1TI", "1tm", "1 Timóteo", 6), ("2TI", "2tm", "2 Timóteo", 4), ("TIT", "tt", "Tito", 3),
-            ("PHM", "fm", "Filemom", 1), ("HEB", "hb", "Hebreus", 13), ("JAS", "tg", "Tiago", 5),
-            ("1PE", "1pe", "1 Pedro", 5), ("2PE", "2pe", "2 Pedro", 3), ("1JN", "1jo", "1 João", 5),
-            ("2JN", "2jo", "2 João", 1), ("3JN", "3jo", "3 João", 1), ("JUD", "jd", "Judas", 1),
-            ("REV", "ap", "Apocalipse", 22)
+            ("GEN", "Gn", "Gênesis", 50), ("EXO", "Êx", "Êxodo", 40), ("LEV", "Lv", "Levítico", 27),
+            ("NUM", "Nm", "Números", 36), ("DEU", "Dt", "Deuteronômio", 34), ("JOS", "Js", "Josué", 24),
+            ("JDG", "Jz", "Juízes", 21), ("RUT", "Rt", "Rute", 4), ("1SA", "1Sm", "1 Samuel", 31),
+            ("2SA", "2Sm", "2 Samuel", 24), ("1KI", "1Rs", "1 Reis", 22), ("2KI", "2Rs", "2 Reis", 25),
+            ("1CH", "1Cr", "1 Crônicas", 29), ("2CH", "2Cr", "2 Crônicas", 36), ("EZR", "Ed", "Esdras", 10),
+            ("NEH", "Ne", "Neemias", 13), ("EST", "Et", "Ester", 10), ("JOB", "Jó", "Jó", 42),
+            ("PSA", "Sl", "Salmos", 150), ("PRO", "Pv", "Provérbios", 31), ("ECC", "Ec", "Eclesiastes", 12),
+            ("SNG", "Ct", "Cânticos", 8), ("ISA", "Is", "Isaías", 66), ("JER", "Jr", "Jeremias", 52),
+            ("LAM", "Lm", "Lamentações", 5), ("EZK", "Ez", "Ezequiel", 48), ("DAN", "Dn", "Daniel", 12),
+            ("HOS", "Os", "Oséias", 14), ("JOL", "Jl", "Joel", 3), ("AMO", "Am", "Amós", 9),
+            ("OBA", "Ob", "Obadias", 1), ("JON", "Jn", "Jonas", 4), ("MIC", "Mq", "Miquéias", 7),
+            ("NAM", "Na", "Naum", 3), ("HAB", "Hc", "Habacuque", 3), ("ZEP", "Sf", "Sofonias", 3),
+            ("HAG", "Ag", "Ageu", 2), ("ZEC", "Zc", "Zacarias", 14), ("MAL", "Ml", "Malaquias", 4),
+            ("MAT", "Mt", "Mateus", 28), ("MRK", "Mc", "Marcos", 16), ("LUK", "Lc", "Lucas", 24),
+            ("JHN", "Jo", "João", 21), ("ACT", "At", "Atos", 28), ("ROM", "Rm", "Romanos", 16),
+            ("1CO", "1Co", "1 Coríntios", 16), ("2CO", "2Co", "2 Coríntios", 13), ("GAL", "Gl", "Gálatas", 6),
+            ("EPH", "Ef", "Efésios", 6), ("PHP", "Fp", "Filipenses", 4), ("COL", "Cl", "Colossenses", 4),
+            ("1TH", "1Ts", "1 Tessalonicenses", 5), ("2TH", "2Ts", "2 Tessalonicenses", 3),
+            ("1TI", "1Tm", "1 Timóteo", 6), ("2TI", "2Tm", "2 Timóteo", 4), ("TIT", "Tt", "Tito", 3),
+            ("PHM", "Fm", "Filemom", 1), ("HEB", "Hb", "Hebreus", 13), ("JAS", "Tg", "Tiago", 5),
+            ("1PE", "1Pe", "1 Pedro", 5), ("2PE", "2Pe", "2 Pedro", 3), ("1JN", "1Jo", "1 João", 5),
+            ("2JN", "2Jo", "2 João", 1), ("3JN", "3Jo", "3 João", 1), ("JUD", "Jd", "Judas", 1),
+            ("REV", "Ap", "Apocalipse", 22)
         ]
         return raw.enumerated().map { idx, entry in
             Book(index: idx, iso: entry.0, abbrev: entry.1, name: entry.2, chapters: entry.3, isOldTestament: idx < 39)

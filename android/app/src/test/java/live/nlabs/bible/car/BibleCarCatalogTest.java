@@ -87,6 +87,32 @@ public class BibleCarCatalogTest {
     }
 
     @Test
+    public void searchPutsTheExactBookFirst() {
+        BibleCarCatalog catalog = BibleCarCatalog.defaultCatalog(null);
+        assertEquals("chapter:17:3", catalog.search("Jó 3").get(0).mediaId);
+        assertEquals("chapter:42:1", catalog.search("João").get(0).mediaId);
+        assertEquals("chapter:61:4", catalog.search("1 João 4").get(0).mediaId);
+        assertEquals("chapter:18:23", catalog.search("Salmo capítulo 23").get(0).mediaId);
+    }
+
+    @Test
+    public void bundledCatalogPointsAtAudioThatExists() {
+        BibleCarCatalog catalog = BibleCarCatalog.defaultCatalog(null);
+        assertTrue(catalog.buildCdnUrl("PSA", 23).endsWith("/audios/pt/OTB/PSA/PSA%2023.mp3"));
+    }
+
+    @Test
+    public void carTextsFollowTheSyncedLanguage() {
+        BibleCarCatalog catalog = BibleCarCatalog.parseJson("{\"version\":\"otb\","
+                + "\"labels\":{\"oldTestament\":\"Old Testament\",\"books\":\"{n} books\"},"
+                + "\"books\":[{\"index\":0,\"iso\":\"GEN\",\"abbrev\":\"Gn\",\"name\":\"Genesis\",\"chapters\":50}]}", null);
+        assertNotNull(catalog);
+        MediaItem ot = catalog.getChildren(BibleCarCatalog.ROOT_ID).get(0);
+        assertEquals("Old Testament", ot.mediaMetadata.title);
+        assertEquals("1 books", ot.mediaMetadata.subtitle);
+    }
+
+    @Test
     public void loadsSyncedJsonAndPrefersLocalDownloadedFiles() throws Exception {
         File root = tempFolder.newFolder("files");
         File audioDir = new File(root, BibleCarCatalog.AUDIO_DIR_NAME);

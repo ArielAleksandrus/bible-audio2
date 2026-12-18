@@ -17,11 +17,14 @@ import {
   defaultNarrator,
   voiceHasBook,
 } from '../data/bible-catalog';
+import { CarLabels, carLabels } from '../data/car-labels';
 import { bookDisplayName } from '../utils/bible-text.util';
 import { isNativeApp, nativePlatform } from '../utils/platform.util';
 import type { Track } from '../models/track';
 
 export const CAR_CATALOG_FILE = 'car-catalog.json';
+/** The last chapter heard, so "Continue" is still in the car after the app is reopened. */
+const LAST_PLAYED_KEY = 'carLastPlayed';
 
 export interface CarBookEntry {
   index: number;
@@ -49,6 +52,7 @@ export interface CarCatalogSnapshot {
   ext: string;
   cdnBase: string;
   lastPlayed?: CarLastPlayed;
+  labels: CarLabels;
   books: CarBookEntry[];
 }
 
@@ -83,6 +87,17 @@ export function buildCarCatalogSnapshot(
     });
   }
 
+  // Named again in this Bible: it may have been heard in another language or voice.
+  const lastBook = books.find(b => b.index === lastPlayed?.bookIdx);
+  const last = lastPlayed && lastBook && lastPlayed.chapter <= lastBook.chapters
+    ? {
+      bookIdx: lastPlayed.bookIdx,
+      chapter: lastPlayed.chapter,
+      title: `${lastBook.name} ${lastPlayed.chapter}`,
+      trackId: trackId(version, lastBook.abbrev, lastPlayed.chapter, narrator),
+    }
+    : undefined;
+
   return {
     schemaVersion: 1,
     lang,
@@ -92,7 +107,8 @@ export function buildCarCatalogSnapshot(
     ...(defNarrator ? { defaultNarrator: defNarrator } : {}),
     ext,
     cdnBase: `${BIBLE_CDN_URL}/audios/${lang}/${version.toUpperCase()}/${ownFolder}`,
-    ...(lastPlayed ? { lastPlayed } : {}),
+    ...(last ? { lastPlayed: last } : {}),
+    labels: carLabels(lang),
     books,
   };
 }
@@ -111,10 +127,17 @@ export class CarCatalogSyncService {
   private readonly audio = inject(AudioService);
 
   private currentBible: Bible | null = null;
-  private lastPlayed: CarLastPlayed | undefined;
+  private lastPlayed: CarLastPlayed | undefined = savedLastPlayed();
+  /** One write at a time, so the car never reads a file with two mixed in it. */
+  private writing: Promise<void> = Promise.resolve();
 
   constructor() {
     if (!isNativeApp()) return;
+
+    this.audio.connectCar(async bookIdx => {
+      const book = this.currentBible?.books[bookIdx];
+      return this.currentBible && book ? this.bibleService.genTracks(this.currentBible, book.abbrev) : undefined;
+    });
 
     void this.loadInitialBible();
 
@@ -132,6 +155,11 @@ export class CarCatalogSyncService {
       if (!next) return;
       if (this.lastPlayed?.trackId === next.trackId) return;
       this.lastPlayed = next;
+      try {
+        localStorage.setItem(LAST_PLAYED_KEY, JSON.stringify(next));
+      } catch {
+        // No storage: "Continue" holds until the app is closed.
+      }
       void this.persist();
     });
   }
@@ -145,7 +173,7 @@ export class CarCatalogSyncService {
       const lang = selected.slice(0, dash);
       const version = selected.slice(dash + 1);
       const bible = await this.bibleService.loadBibleVersion(lang, version);
-      if (bible) {
+      if (bible && !this.currentBible) {
         this.currentBible = bible;
         await this.persist();
       }
@@ -170,7 +198,11 @@ export class CarCatalogSyncService {
     };
   }
 
-  private async persist(): Promise<void> {
+  private persist(): Promise<void> {
+    return (this.writing = this.writing.then(() => this.write()));
+  }
+
+  private async write(): Promise<void> {
     const bible = this.currentBible;
     if (!bible) return;
     try {
@@ -187,5 +219,14 @@ export class CarCatalogSyncService {
     } catch (err) {
       console.warn('CarCatalogSyncService: failed to write car catalog', err);
     }
+  }
+}
+
+function savedLastPlayed(): CarLastPlayed | undefined {
+  try {
+    const last = JSON.parse(localStorage.getItem(LAST_PLAYED_KEY) ?? 'null') as CarLastPlayed | null;
+    return last && Number.isInteger(last.bookIdx) && Number.isInteger(last.chapter) ? last : undefined;
+  } catch {
+    return undefined;
   }
 }

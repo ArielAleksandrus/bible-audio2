@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 
 import { AudioDownloaderService } from './audio-downloader.service';
 import { AnalyticsService } from './analytics.service';
-import { AudioEngine } from './audio-engine';
+import { AudioEngine, CarQueueResolver } from './audio-engine';
 import { WebAudioEngine } from './web-audio-engine';
 import { NativeAudioEngine } from './native-audio-engine';
 import { Track } from '../models/track';
@@ -37,6 +37,12 @@ export class AudioService implements AudioEngine {
   get isPlaying$() { return this.engine.isPlaying$; }
   get timeUpdate$() { return this.engine.timeUpdate$; }
   get trackEnded$() { return this.engine.trackEnded$; }
+
+  /** Store apps: lets a chapter started on Android Auto show up, and be controlled, in the app's player. */
+  connectCar(resolve: CarQueueResolver) {
+    if (!(this.engine instanceof NativeAudioEngine)) return;
+    this.engine.connectCar(resolve, tracks => (this.playlist = tracks));
+  }
 
   playTrack(track: Track, playlist?: Track[], startIndex = 0) {
     if (playlist) this.playlist = playlist;
