@@ -10,11 +10,16 @@ O catálogo exibido no carro é sincronizado automaticamente pelo serviço Angul
 - Se o app ainda não tiver gravado `car-catalog.json`, tanto Android Auto quanto CarPlay usam um catálogo embutido com todos os 66 livros (OTB em português).
 - A reprodução resolve **primeiro arquivos baixados offline** em `audios/` e faz fallback para a CDN R2.
 
+### Planos de leitura
+
+- Primeira aba, nos dois. Os planos em andamento vêm antes (o usado por último em cima), depois os outros; tocar num dia toca o que falta nele e segue pelos 7 dias seguintes.
+- O capítulo de plano ouvido até o fim no carro vira um arquivo em `car-heard/`, escrito pela parte nativa, porque o app pode estar fechado. O app o marca no plano ao abrir ou voltar (`collectHeard` → `PlanProgressService.heardInCar`), começando o plano se preciso, e apaga o arquivo. Até lá o carro já mostra o capítulo como ouvido.
+
 ## 2. Android Auto
 
 - `android/app/src/main/res/xml/automotive_app_desc.xml`: declara suporte a mídia (`<uses name="media" />`).
 - `android/app/src/main/AndroidManifest.xml`: registra o `meta-data` `com.google.android.gms.car.application` e expõe `BibleCarMediaService` com os intent filters `androidx.media3.session.MediaLibraryService` e `android.media.browse.MediaBrowserService`.
-- `BibleCarMediaService` + `BibleCarCatalog`: árvore de navegação com **Continuar**, **Baixados** (quando houver arquivos offline), **Salmos**, **Antigo Testamento** e **Novo Testamento**, além de busca por voz/texto (ex.: *"Salmos 23"*, *"João 3"*). Ao tocar um capítulo, o livro inteiro é enfileirado a partir daquele capítulo para avanço automático.
+- `BibleCarMediaService` + `BibleCarCatalog`: abas **Planos**, **Início** (Continuar, Baixados, Salmos), **Antigo Testamento** e **Novo Testamento** (o Android Auto mostra quatro no máximo), além de busca por voz/texto (ex.: *"Salmos 23"*, *"João 3"*). Ao tocar um capítulo, o livro inteiro é enfileirado a partir daquele capítulo para avanço automático.
 
 ### Um player só, no celular e no carro
 
@@ -35,7 +40,7 @@ Limite conhecido: com o app fechado, o que é ouvido no carro não atualiza o **
 
 - `ios/App/App/Info.plist`: `UIApplicationSupportsMultipleScenes = true` e cena `CPTemplateApplicationSceneSessionRoleApplication` apontando para `CarPlaySceneDelegate`.
 - `ios/App/App/AppDelegate.swift`: roteia `connectingSceneSession.role == .carTemplateApplication` para `CarPlaySceneDelegate`.
-- `ios/App/App/CarPlaySceneDelegate.swift`: interface `CPTabBarTemplate` com abas **Início** (Continuar, Salmos, Baixados), **Antigo Testamento** e **Novo Testamento**, navegando até capítulos e abrindo `CPNowPlayingTemplate.shared`.
+- `ios/App/App/CarPlaySceneDelegate.swift`: interface `CPTabBarTemplate` com abas **Planos**, **Início** (Continuar, Salmos, Baixados), **Antigo Testamento** e **Novo Testamento**, navegando até capítulos e abrindo `CPNowPlayingTemplate.shared`.
 - `ios/App/App/CarPlayBibleCatalog.swift` e `CarPlayPlaybackManager.swift`: catálogo offline-first e reprodução via `AVPlayer` + `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`.
 - `ios/App/App.xcodeproj/project.pbxproj`: novos arquivos Swift já incluídos no target `App`.
 

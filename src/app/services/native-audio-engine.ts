@@ -9,7 +9,7 @@ import {
   type OnStatusErrorCallbackData,
 } from '@dwbn/capacitor-plugin-playlist';
 
-import { AudioEngine, CarQueueResolver } from './audio-engine';
+import { AudioEngine, CarQueue, CarQueueResolver } from './audio-engine';
 import { AudioDownloaderService } from './audio-downloader.service';
 import { AnalyticsService } from './analytics.service';
 import { Track } from '../models/track';
@@ -20,6 +20,32 @@ const ARTIST = 'Bíblia Narrada';
 
 /** Native trackId of a chapter queued by Android Auto: car:{bookIdx}:{chapter} (BibleCarMediaService.java). */
 const CAR_TRACK = /^car:(\d+):(\d+)$/;
+/** The same for a reading plan: carplan:{startDay}:{day}:{portion}:{planId}. */
+const CAR_PLAN_TRACK = /^carplan:(\d+):(\d+):(\d+):(.+)$/;
+
+/** A native trackId made in the car: which queue it belongs to, and its place in it. */
+function carTrack(trackId: string | undefined): { key: string; queue: CarQueue; indexIn(tracks: Track[]): number } | null {
+  const book = CAR_TRACK.exec(trackId ?? '');
+  if (book) {
+    const chapter = Number(book[2]);
+    return {
+      key: `book:${book[1]}`,
+      queue: { bookIdx: Number(book[1]) },
+      indexIn: tracks => tracks.findIndex(t => t.chapter === chapter),
+    };
+  }
+  const plan = CAR_PLAN_TRACK.exec(trackId ?? '');
+  if (!plan) return null;
+  const [startDay, day, portion] = plan.slice(1, 4).map(Number);
+  return {
+    key: `plan:${startDay}:${plan[4]}`,
+    queue: { planId: plan[4], startDay },
+    indexIn: tracks => {
+      const first = tracks.findIndex(t => t.planDay === day);
+      return first >= 0 && tracks[first + portion]?.planDay === day ? first + portion : -1;
+    },
+  };
+}
 
 type PlaylistApi = Pick<typeof PlaylistPlugin,
   'setOptions' | 'initialize' | 'addListener' | 'setPlaylistItems' | 'playTrackByIndex' | 'replaceItem' |
@@ -58,8 +84,8 @@ export class NativeAudioEngine implements AudioEngine {
   private hasPreviousFlag = false;
   /** Bumped on every new playlist so stale status events / replacements are ignored. */
   private generation = 0;
-  /** The book Android Auto queued, while the native queue is the car's and not this engine's. */
-  private carBook: number | null = null;
+  /** What Android Auto queued (carTrack's key), while the native queue is the car's and not this engine's. */
+  private carKey: string | null = null;
   private resolveCarQueue: CarQueueResolver | null = null;
   private onCarQueue: (tracks: Track[]) => void = () => {};
   private adoptingCar = false;
@@ -155,7 +181,7 @@ export class NativeAudioEngine implements AudioEngine {
   }
 
   private async replaceQueue(gen: number, tracks: Track[], startIndex: number, autoplay: boolean): Promise<void> {
-    this.carBook = null;
+    this.carKey = null;
     this.playlist = tracks;
     this.index = startIndex;
     this.updateNavFlags();
@@ -206,7 +232,7 @@ export class NativeAudioEngine implements AudioEngine {
 
   stop(): void {
     this.generation++;
-    this.carBook = null;
+    this.carKey = null;
     this.changingQueue++;
     this.playlist = [];
     this.index = 0;
@@ -279,20 +305,20 @@ export class NativeAudioEngine implements AudioEngine {
   }
 
   /**
-   * The car put a book in the native queue (there is only one queue, shared):
+   * The car put a book or a plan in the native queue (there is only one queue, shared):
    * show it here as if it had been chosen in the app. Tried again at the next
    * status event (one a second while playing) when the Bible isn't loaded yet.
    */
-  private async adoptCarQueue(bookIdx: number, chapter: number, status: OnStatusCallbackData): Promise<void> {
+  private async adoptCarQueue(car: NonNullable<ReturnType<typeof carTrack>>, status: OnStatusCallbackData): Promise<void> {
     if (this.adoptingCar || this.changingQueue || !this.resolveCarQueue) return;
     this.adoptingCar = true;
     try {
       const gen = this.generation;
-      const tracks = await this.resolveCarQueue(bookIdx);
-      const index = tracks?.findIndex(t => t.chapter === chapter) ?? -1;
+      const tracks = await this.resolveCarQueue(car.queue);
+      const index = tracks ? car.indexIn(tracks) : -1;
       if (!tracks || index < 0 || gen !== this.generation || this.changingQueue) return;
       this.generation++;
-      this.carBook = bookIdx;
+      this.carKey = car.key;
       this.playlist = tracks;
       this.onCarQueue(tracks);
       this.index = index;
@@ -308,9 +334,9 @@ export class NativeAudioEngine implements AudioEngine {
   }
 
   private onStatus(status: OnStatusCallbackData): void {
-    const car = CAR_TRACK.exec(status.trackId ?? '');
-    if (car && Number(car[1]) !== this.carBook) {
-      void this.adoptCarQueue(Number(car[1]), Number(car[2]), status);
+    const car = carTrack(status.trackId);
+    if (car && car.key !== this.carKey) {
+      void this.adoptCarQueue(car, status);
       return;
     }
     switch (status.msgType) {
@@ -424,10 +450,10 @@ export class NativeAudioEngine implements AudioEngine {
 
   private indexFromTrackId(trackId: string | undefined): number | null {
     if (!trackId) return null;
-    const car = CAR_TRACK.exec(trackId);
+    const car = carTrack(trackId);
     if (car) {
-      if (Number(car[1]) !== this.carBook) return null;
-      const at = this.playlist.findIndex(t => t.chapter === Number(car[2]));
+      if (car.key !== this.carKey) return null;
+      const at = car.indexIn(this.playlist);
       return at >= 0 ? at : null;
     }
     const [gen, idx] = trackId.split(':');

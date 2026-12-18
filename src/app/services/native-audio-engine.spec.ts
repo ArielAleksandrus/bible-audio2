@@ -409,6 +409,31 @@ describe('NativeAudioEngine', () => {
       expect(engine.hasNext()).toBe(false);
     });
 
+    it('follow a reading plan too, day by day', async () => {
+      const day = (id: string, chapter: number, planDay: number): Track =>
+        ({ ...track(id, chapter), planId: 'a:b', planDay });
+      // The same chapter on two days: told apart by the day.
+      const days = [day('p1', 1, 2), day('p2', 2, 2), day('p1', 1, 3)];
+      const resolve = vi.fn(async () => days);
+      engine.connectCar(resolve, vi.fn());
+      await start();
+
+      playing('carplan:2:2:1:a:b');
+      await vi.waitFor(() => expect(engine.currentTrack$.value).toBe(days[1]));
+      expect(resolve).toHaveBeenCalledWith({ planId: 'a:b', startDay: 2 });
+
+      const ended: (Track | null)[] = [];
+      engine.trackEnded$.subscribe(t => ended.push(t));
+      plugin.emit({ msgType: RmxAudioStatusMessage.RMXSTATUS_COMPLETED, trackId: 'carplan:2:2:1:a:b', value: {} });
+      expect(ended.at(-1)).toBe(days[1]);
+      plugin.emit({
+        msgType: RmxAudioStatusMessage.RMXSTATUS_TRACK_CHANGED, trackId: 'carplan:2:3:0:a:b',
+        value: { currentItem: { trackId: 'carplan:2:3:0:a:b' }, hasNext: false, hasPrevious: true },
+      });
+      expect(engine.currentTrack$.value).toBe(days[2]);
+      expect(resolve).toHaveBeenCalledTimes(1);
+    });
+
     it('wait for the Bible to load', async () => {
       let tracks: Track[] | undefined;
       const resolve = vi.fn(async () => tracks);

@@ -13,15 +13,18 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -38,6 +41,8 @@ import java.util.regex.Pattern;
 public final class BibleCarCatalog {
 
     public static final String ROOT_ID = "root";
+    public static final String PLANS_ID = "plans";
+    public static final String HOME_ID = "home";
     public static final String RECENT_ID = "recent";
     public static final String DOWNLOADED_ID = "downloaded";
     public static final String PSALMS_ID = "psalms";
@@ -45,6 +50,16 @@ public final class BibleCarCatalog {
     public static final String NT_ID = "nt";
     public static final String BOOK_PREFIX = "book:";
     public static final String CHAPTER_PREFIX = "chapter:";
+    /** plan:{planId}: a reading plan's days. The plan's id always comes last, as it is free text. */
+    public static final String PLAN_PREFIX = "plan:";
+    /** planday:{day}:{planId}: plays the plan from that day on. */
+    public static final String PLAN_DAY_PREFIX = "planday:";
+    /** planitem:{startDay}:{day}:{portion}:{planId}: a chapter queued from a plan. */
+    public static final String PLAN_ITEM_PREFIX = "planitem:";
+    /** Days queued after the chosen one (PLAN_QUEUE_DAYS in car-catalog-sync.service.ts). */
+    static final int PLAN_QUEUE_DAYS = 7;
+    /** Plan chapters heard in the car, one file each, until the app marks them in the plan. */
+    public static final String HEARD_DIR_NAME = "car-heard";
 
     public static final String CATALOG_FILE_NAME = "car-catalog.json";
     public static final String AUDIO_DIR_NAME = "audios";
@@ -88,6 +103,70 @@ public final class BibleCarCatalog {
         }
     }
 
+    public static final class Portion {
+        public final int bookIdx;
+        public final int chapter;
+        public final boolean heard;
+
+        Portion(int bookIdx, int chapter, boolean heard) {
+            this.bookIdx = bookIdx;
+            this.chapter = chapter;
+            this.heard = heard;
+        }
+    }
+
+    public static final class PlanDay {
+        public final int day;
+        public final List<Portion> portions;
+
+        PlanDay(int day, List<Portion> portions) {
+            this.day = day;
+            this.portions = portions;
+        }
+
+        boolean isHeard() {
+            return firstPending() < 0;
+        }
+
+        /** The first chapter not heard yet, or -1. */
+        int firstPending() {
+            for (int i = 0; i < portions.size(); i++) {
+                if (!portions.get(i).heard) return i;
+            }
+            return -1;
+        }
+    }
+
+    public static final class ReadingPlan {
+        public final String id;
+        public final String title;
+        public final boolean started;
+        public final List<PlanDay> days;
+
+        ReadingPlan(String id, String title, boolean started, List<PlanDay> days) {
+            this.id = id;
+            this.title = title;
+            this.started = started;
+            this.days = days;
+        }
+
+        /** Where the listener is: the first day with something left to hear; null when all was heard. */
+        @Nullable
+        PlanDay currentDay() {
+            for (PlanDay d : days) {
+                if (!d.isHeard()) return d;
+            }
+            return null;
+        }
+
+        int indexOfDay(int day) {
+            for (int i = 0; i < days.size(); i++) {
+                if (days.get(i).day == day) return i;
+            }
+            return -1;
+        }
+    }
+
     public static final class ChapterPlaybackQueue {
         public final List<MediaItem> items;
         public final int startIndex;
@@ -108,6 +187,11 @@ public final class BibleCarCatalog {
         public final String oneChapter;
         public final String chapters;
         public final String books;
+        public final String home;
+        public final String plans;
+        public final String day;
+        public final String dayOf;
+        public final String days;
 
         Labels(@Nullable JSONObject o) {
             resume = text(o, "resume", "Continuar");
@@ -118,6 +202,11 @@ public final class BibleCarCatalog {
             oneChapter = text(o, "oneChapter", "1 capítulo");
             chapters = text(o, "chapters", "{n} capítulos");
             books = text(o, "books", "{n} livros");
+            home = text(o, "home", "Início");
+            plans = text(o, "plans", "Planos");
+            day = text(o, "day", "Dia {n}");
+            dayOf = text(o, "dayOf", "Dia {n} de {t}");
+            days = text(o, "days", "{n} dias");
         }
 
         private static String text(@Nullable JSONObject o, String key, String fallback) {
@@ -127,6 +216,18 @@ public final class BibleCarCatalog {
 
         String chapterCount(int n) {
             return n == 1 ? oneChapter : chapters.replace("{n}", String.valueOf(n));
+        }
+
+        String dayName(int n) {
+            return day.replace("{n}", String.valueOf(n));
+        }
+
+        String dayOfTotal(int n, int total) {
+            return dayOf.replace("{n}", String.valueOf(n)).replace("{t}", String.valueOf(total));
+        }
+
+        String dayCount(int n) {
+            return days.replace("{n}", String.valueOf(n));
         }
 
         String bookCount(int n) {
@@ -148,6 +249,7 @@ public final class BibleCarCatalog {
     private final LastPlayed lastPlayed;
     private final List<Book> books;
     private final Map<Integer, Book> booksByIndex;
+    private final List<ReadingPlan> plans;
 
     public BibleCarCatalog(
             @Nullable File filesDir,
@@ -159,8 +261,10 @@ public final class BibleCarCatalog {
             String cdnBase,
             @Nullable LastPlayed lastPlayed,
             List<Book> books,
-            Labels labels
+            Labels labels,
+            List<ReadingPlan> plans
     ) {
+        this.plans = Collections.unmodifiableList(new ArrayList<>(plans));
         this.labels = labels;
         this.filesDir = filesDir;
         this.version = version;
@@ -245,7 +349,7 @@ public final class BibleCarCatalog {
                 }
             }
             return new BibleCarCatalog(filesDir, version, versionLabel, narrator, defaultNarrator, ext, cdnBase, last, parsedBooks,
-                    new Labels(obj.optJSONObject("labels")));
+                    new Labels(obj.optJSONObject("labels")), parsePlans(obj.optJSONArray("plans"), readHeard(filesDir)));
         } catch (Exception e) {
             return null;
         }
@@ -263,8 +367,110 @@ public final class BibleCarCatalog {
                 DEFAULT_CDN_BASE,
                 null,
                 buildDefaultPortugueseBooks(),
-                new Labels(null)
+                new Labels(null),
+                Collections.emptyList()
         );
+    }
+
+    /** {@code heard}: what was heard in the car and the app has not marked in the plans yet. */
+    private static List<ReadingPlan> parsePlans(@Nullable JSONArray arr, Set<String> heard) {
+        List<ReadingPlan> plans = new ArrayList<>();
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            JSONObject p = arr.optJSONObject(i);
+            JSONArray rawDays = p == null ? null : p.optJSONArray("days");
+            String id = p == null ? "" : p.optString("id", "");
+            if (rawDays == null || id.isEmpty()) continue;
+            boolean started = p.optBoolean("started", false);
+            List<PlanDay> days = new ArrayList<>(rawDays.length());
+            for (int d = 0; d < rawDays.length(); d++) {
+                JSONObject rawDay = rawDays.optJSONObject(d);
+                JSONArray rawPortions = rawDay == null ? null : rawDay.optJSONArray("portions");
+                if (rawPortions == null || rawPortions.length() == 0) continue;
+                int day = rawDay.optInt("day", d + 1);
+                List<Portion> portions = new ArrayList<>(rawPortions.length());
+                for (int j = 0; j < rawPortions.length(); j++) {
+                    JSONArray raw = rawPortions.optJSONArray(j);
+                    if (raw == null) continue;
+                    int bookIdx = raw.optInt(0, -1);
+                    int chapter = raw.optInt(1, 0);
+                    boolean inCar = heard.contains(heardKey(id, day, bookIdx, chapter));
+                    started |= inCar;
+                    portions.add(new Portion(bookIdx, chapter, inCar || raw.optInt(2, 0) == 1));
+                }
+                days.add(new PlanDay(day, Collections.unmodifiableList(portions)));
+            }
+            if (!days.isEmpty()) {
+                plans.add(new ReadingPlan(id, p.optString("title", id), started, Collections.unmodifiableList(days)));
+            }
+        }
+        return plans;
+    }
+
+    private static String heardKey(String planId, int day, int bookIdx, int chapter) {
+        return day + ":" + bookIdx + ":" + chapter + ":" + planId;
+    }
+
+    private static Set<String> readHeard(@Nullable File filesDir) {
+        Set<String> heard = new HashSet<>();
+        File[] files = filesDir == null ? null : new File(filesDir, HEARD_DIR_NAME).listFiles();
+        if (files == null) return heard;
+        for (File file : files) {
+            if (!file.getName().endsWith(".json")) continue;
+            try {
+                JSONObject o = new JSONObject(readUtf8(file));
+                heard.add(heardKey(o.getString("planId"), o.getInt("day"), o.getInt("bookIdx"), o.getInt("chapter")));
+            } catch (Exception ignored) {
+                // The app just collected it.
+            }
+        }
+        return heard;
+    }
+
+    /**
+     * Keeps, for the app to mark in the plan, a plan chapter that played to its end
+     * ({@code collectHeard} in car-catalog-sync.service.ts). The app may be closed.
+     *
+     * @param itemPath what follows {@link #PLAN_ITEM_PREFIX}: {startDay}:{day}:{portion}:{planId}
+     * @return the plan's id, or null when nothing was written
+     */
+    @Nullable
+    public String writeHeard(@NonNull String itemPath, long nowMs) {
+        String[] parts = itemPath.split(":", 4);
+        if (filesDir == null || parts.length < 4) return null;
+        try {
+            int day = Integer.parseInt(parts[1]);
+            int portionIdx = Integer.parseInt(parts[2]);
+            ReadingPlan plan = findPlan(parts[3]);
+            int at = plan == null ? -1 : plan.indexOfDay(day);
+            if (at < 0 || portionIdx < 0 || portionIdx >= plan.days.get(at).portions.size()) return null;
+            Portion portion = plan.days.get(at).portions.get(portionIdx);
+            String json = new JSONObject()
+                    .put("planId", plan.id)
+                    .put("day", day)
+                    .put("bookIdx", portion.bookIdx)
+                    .put("chapter", portion.chapter)
+                    .put("at", nowMs)
+                    .toString();
+            File dir = new File(filesDir, HEARD_DIR_NAME);
+            if (!dir.isDirectory() && !dir.mkdirs()) return null;
+            String name = nowMs + "-" + day + "-" + portionIdx;
+            // Renamed once complete: the app may be reading the folder.
+            File partial = new File(dir, name + ".tmp");
+            try (FileOutputStream out = new FileOutputStream(partial)) {
+                out.write(json.getBytes(StandardCharsets.UTF_8));
+            }
+            return partial.renameTo(new File(dir, name + ".json")) ? plan.id : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @Nullable
+    private ReadingPlan findPlan(String id) {
+        for (ReadingPlan p : plans) {
+            if (p.id.equals(id)) return p;
+        }
+        return null;
     }
 
     public List<Book> getBooks() {
@@ -284,6 +490,40 @@ public final class BibleCarCatalog {
     @NonNull
     public List<MediaItem> getChildren(@NonNull String parentId) {
         if (ROOT_ID.equals(parentId)) {
+            // These are the tabs, and Android Auto shows four at most.
+            List<MediaItem> roots = new ArrayList<>();
+            if (!plans.isEmpty()) {
+                roots.add(buildBrowsableItem(
+                        PLANS_ID, labels.plans, null, MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS));
+            }
+            roots.add(buildBrowsableItem(HOME_ID, labels.home, null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED));
+            roots.add(buildBrowsableItem(
+                    OT_ID,
+                    labels.oldTestament,
+                    labels.bookCount(countTestament(true)),
+                    MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS
+            ));
+            roots.add(buildBrowsableItem(
+                    NT_ID,
+                    labels.newTestament,
+                    labels.bookCount(countTestament(false)),
+                    MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS
+            ));
+            return roots;
+        }
+
+        if (PLANS_ID.equals(parentId)) {
+            List<MediaItem> items = new ArrayList<>();
+            for (ReadingPlan p : plans) items.add(buildPlanItem(p));
+            return items;
+        }
+
+        if (parentId.startsWith(PLAN_PREFIX)) {
+            ReadingPlan plan = findPlan(parentId.substring(PLAN_PREFIX.length()));
+            return plan != null ? buildPlanDayItems(plan) : Collections.emptyList();
+        }
+
+        if (HOME_ID.equals(parentId)) {
             List<MediaItem> roots = new ArrayList<>();
             if (lastPlayed != null && booksByIndex.containsKey(lastPlayed.bookIdx)) {
                 Book b = booksByIndex.get(lastPlayed.bookIdx);
@@ -316,18 +556,6 @@ public final class BibleCarCatalog {
                         MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS
                 ));
             }
-            roots.add(buildBrowsableItem(
-                    OT_ID,
-                    labels.oldTestament,
-                    labels.bookCount(countTestament(true)),
-                    MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS
-            ));
-            roots.add(buildBrowsableItem(
-                    NT_ID,
-                    labels.newTestament,
-                    labels.bookCount(countTestament(false)),
-                    MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS
-            ));
             return roots;
         }
 
@@ -375,6 +603,14 @@ public final class BibleCarCatalog {
             Book psalms = booksByIndex.get(18);
             return psalms != null ? buildBookFolderItem(psalms) : null;
         }
+        if (mediaId.startsWith(PLAN_PREFIX)) {
+            ReadingPlan plan = findPlan(mediaId.substring(PLAN_PREFIX.length()));
+            return plan != null ? buildPlanItem(plan) : null;
+        }
+        if (mediaId.startsWith(PLAN_DAY_PREFIX)) {
+            ChapterPlaybackQueue queue = buildPlanQueue(mediaId.substring(PLAN_DAY_PREFIX.length()));
+            return queue != null ? queue.items.get(queue.startIndex) : null;
+        }
         if (mediaId.startsWith(BOOK_PREFIX)) {
             Book b = parseBookFromId(mediaId);
             return b != null ? buildBookFolderItem(b) : null;
@@ -397,6 +633,15 @@ public final class BibleCarCatalog {
      */
     @Nullable
     public ChapterPlaybackQueue buildQueueForMediaId(@NonNull String mediaId) {
+        if (mediaId.startsWith(PLAN_DAY_PREFIX)) {
+            return buildPlanQueue(mediaId.substring(PLAN_DAY_PREFIX.length()));
+        }
+        if (mediaId.startsWith(PLAN_PREFIX)) {
+            ReadingPlan plan = findPlan(mediaId.substring(PLAN_PREFIX.length()));
+            if (plan == null) return null;
+            PlanDay current = plan.currentDay();
+            return buildPlanQueue((current != null ? current : plan.days.get(0)).day + ":" + plan.id);
+        }
         if (RECENT_ID.equals(mediaId) && lastPlayed != null) {
             Book b = booksByIndex.get(lastPlayed.bookIdx);
             if (b != null && lastPlayed.chapter >= 1 && lastPlayed.chapter <= b.chapters) {
@@ -617,6 +862,92 @@ public final class BibleCarCatalog {
         return items;
     }
 
+    private MediaItem buildPlanItem(ReadingPlan plan) {
+        PlanDay current = plan.currentDay();
+        String subtitle = plan.started && current != null
+                ? labels.dayOfTotal(current.day, plan.days.size())
+                : labels.dayCount(plan.days.size());
+        return buildBrowsableItem(PLAN_PREFIX + plan.id, plan.title, subtitle, MediaMetadata.MEDIA_TYPE_PLAYLIST);
+    }
+
+    /** The day the listener is on, ready to play, and then every day of the plan. */
+    private List<MediaItem> buildPlanDayItems(ReadingPlan plan) {
+        List<MediaItem> items = new ArrayList<>(plan.days.size() + 1);
+        PlanDay current = plan.currentDay();
+        if (plan.started && current != null) {
+            items.add(buildPlanDayItem(plan, current, labels.resume + ": " + labels.dayName(current.day)));
+        }
+        for (PlanDay d : plan.days) {
+            items.add(buildPlanDayItem(plan, d, (d.isHeard() ? "✓ " : "") + labels.dayName(d.day)));
+        }
+        return items;
+    }
+
+    private MediaItem buildPlanDayItem(ReadingPlan plan, PlanDay day, String title) {
+        StringBuilder chapters = new StringBuilder();
+        for (Portion p : day.portions) {
+            Book b = booksByIndex.get(p.bookIdx);
+            if (b == null) continue;
+            if (chapters.length() > 0) chapters.append(", ");
+            chapters.append(b.name).append(' ').append(p.chapter);
+        }
+        MediaMetadata metadata = new MediaMetadata.Builder()
+                .setTitle(title)
+                .setSubtitle(chapters)
+                .setArtist(chapters)
+                .setAlbumTitle(plan.title)
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER)
+                .build();
+        return new MediaItem.Builder()
+                .setMediaId(PLAN_DAY_PREFIX + day.day + ":" + plan.id)
+                .setMediaMetadata(metadata)
+                .build();
+    }
+
+    /**
+     * The plan from a day on, starting at the day's first chapter not heard yet (at its first one
+     * when all were), as the Plans page does.
+     *
+     * @param dayPath {day}:{planId}
+     */
+    @Nullable
+    private ChapterPlaybackQueue buildPlanQueue(String dayPath) {
+        int colon = dayPath.indexOf(':');
+        if (colon <= 0) return null;
+        ReadingPlan plan = findPlan(dayPath.substring(colon + 1));
+        int from;
+        try {
+            from = plan == null ? -1 : plan.indexOfDay(Integer.parseInt(dayPath.substring(0, colon)));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (from < 0) return null;
+        PlanDay first = plan.days.get(from);
+        int pending = Math.max(0, first.firstPending());
+        List<MediaItem> items = new ArrayList<>();
+        int startIndex = 0;
+        int to = Math.min(plan.days.size(), from + 1 + PLAN_QUEUE_DAYS);
+        for (int d = from; d < to; d++) {
+            PlanDay day = plan.days.get(d);
+            for (int i = 0; i < day.portions.size(); i++) {
+                Portion p = day.portions.get(i);
+                Book b = booksByIndex.get(p.bookIdx);
+                // Not narrated yet by the voice in use.
+                if (b == null || p.chapter < 1 || p.chapter > b.chapters) continue;
+                if (d == from && i < pending) startIndex++;
+                items.add(buildPlayableChapterItem(
+                        PLAN_ITEM_PREFIX + first.day + ":" + day.day + ":" + i + ":" + plan.id,
+                        b.name + " " + p.chapter,
+                        plan.title,
+                        resolveAudioUriString(b, p.chapter)));
+            }
+        }
+        if (items.isEmpty()) return null;
+        return new ChapterPlaybackQueue(items, Math.min(startIndex, items.size() - 1));
+    }
+
     private MediaItem buildChapterItem(Book book, int chapter) {
         String mediaId = CHAPTER_PREFIX + book.index + ":" + chapter;
         String title = book.name + " " + chapter;
@@ -624,7 +955,7 @@ public final class BibleCarCatalog {
         return buildPlayableChapterItem(mediaId, title, book.name, uriStr);
     }
 
-    private MediaItem buildBrowsableItem(String id, String title, String subtitle, int mediaType) {
+    private MediaItem buildBrowsableItem(String id, String title, @Nullable String subtitle, int mediaType) {
         MediaMetadata metadata = new MediaMetadata.Builder()
                 .setTitle(title)
                 .setSubtitle(subtitle)
