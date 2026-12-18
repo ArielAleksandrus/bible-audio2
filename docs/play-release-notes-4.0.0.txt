@@ -1,15 +1,42 @@
 <pt-BR>
 Novo: Android Auto! Escolha livro e capítulo na tela do carro, continue de onde parou ou peça por voz. Corrigimos também o botão de pausar no carro. Os planos de leitura agora ficam em abas (em andamento, disponíveis e concluídos), e ao terminar um plano você ganha uma medalha e pode compartilhar a conquista.
 </pt-BR>
+<en-AU>
+New: Android Auto! Pick a book and chapter on your car screen, continue where you left off, or ask by voice. We also fixed the pause button in the car. Reading plans are now in tabs (in progress, available and completed), and finishing a plan earns you a medal you can share.
+</en-AU>
+<en-CA>
+New: Android Auto! Pick a book and chapter on your car screen, continue where you left off, or ask by voice. We also fixed the pause button in the car. Reading plans are now in tabs (in progress, available and completed), and finishing a plan earns you a medal you can share.
+</en-CA>
+<en-GB>
+New: Android Auto! Pick a book and chapter on your car screen, continue where you left off, or ask by voice. We also fixed the pause button in the car. Reading plans are now in tabs (in progress, available and completed), and finishing a plan earns you a medal you can share.
+</en-GB>
+<en-IN>
+New: Android Auto! Pick a book and chapter on your car screen, continue where you left off, or ask by voice. We also fixed the pause button in the car. Reading plans are now in tabs (in progress, available and completed), and finishing a plan earns you a medal you can share.
+</en-IN>
+<en-SG>
+New: Android Auto! Pick a book and chapter on your car screen, continue where you left off, or ask by voice. We also fixed the pause button in the car. Reading plans are now in tabs (in progress, available and completed), and finishing a plan earns you a medal you can share.
+</en-SG>
 <en-US>
 New: Android Auto! Pick a book and chapter on your car screen, continue where you left off, or ask by voice. We also fixed the pause button in the car. Reading plans are now in tabs (in progress, available and completed), and finishing a plan earns you a medal you can share.
 </en-US>
+<en-ZA>
+New: Android Auto! Pick a book and chapter on your car screen, continue where you left off, or ask by voice. We also fixed the pause button in the car. Reading plans are now in tabs (in progress, available and completed), and finishing a plan earns you a medal you can share.
+</en-ZA>
 <es-419>
 Nuevo: ¡Android Auto! Elige libro y capítulo en la pantalla del auto, continúa donde quedaste o pídelo por voz. También corregimos el botón de pausa en el auto. Los planes de lectura ahora están en pestañas (en curso, disponibles y completados), y al terminar un plan ganas una medalla y puedes compartir tu logro.
 </es-419>
-<zh-CN>
-新功能：支持 Android Auto！在车载屏幕上选择书卷和章节、继续上次收听，或用语音点播。同时修复了车上的暂停按钮。读经计划现在按标签分类（进行中、可选、已完成），完成计划后可获得奖章并分享。
-</zh-CN>
+<es-ES>
+Nuevo: ¡Android Auto! Elige libro y capítulo en la pantalla del coche, continúa donde lo dejaste o pídelo por voz. También hemos corregido el botón de pausa en el coche. Los planes de lectura ahora están en pestañas (en curso, disponibles y completados), y al terminar un plan ganas una medalla y puedes compartir tu logro.
+</es-ES>
+<es-US>
+Nuevo: ¡Android Auto! Elige libro y capítulo en la pantalla del auto, continúa donde quedaste o pídelo por voz. También corregimos el botón de pausa en el auto. Los planes de lectura ahora están en pestañas (en curso, disponibles y completados), y al terminar un plan ganas una medalla y puedes compartir tu logro.
+</es-US>
 <ja-JP>
 新機能：Android Auto に対応！車の画面で書と章を選択、続きから再生、音声での指定もできます。車での一時停止ボタンの不具合も修正しました。通読プランはタブ（進行中・利用可能・完了）で整理され、完了するとメダルを獲得し、シェアできます。
 </ja-JP>
+<pt-PT>
+Novo: Android Auto! Escolha o livro e o capítulo no ecrã do carro, continue de onde parou ou peça por voz. Corrigimos também o botão de pausa no carro. Os planos de leitura estão agora em separadores (em curso, disponíveis e concluídos) e, ao terminar um plano, ganha uma medalha e pode partilhar a conquista.
+</pt-PT>
+<zh-CN>
+新功能：支持 Android Auto！在车载屏幕上选择书卷和章节、继续上次收听，或用语音点播。同时修复了车上的暂停按钮。读经计划现在按标签分类（进行中、可选、已完成），完成计划后可获得奖章并分享。
+</zh-CN>
