@@ -4,6 +4,13 @@ import { dbPromise } from '../storage/my-db';
 import { Plan } from '../models/plan';
 import { HttpClient } from '@angular/common/http';
 
+export interface SaveOptions {
+  /** Days the user reset: their chapters may go back to unheard. */
+  resetDays?: number[];
+  /** The plan is being (re)started from scratch: no earlier mark is kept. */
+  restart?: boolean;
+}
+
 const AVAILABLE_PLANS = ['first-steps', 'new-testament', 'christmas', 'easter', 'valley-of-shadow'];
 
 @Injectable({ providedIn: 'root' })
@@ -13,7 +20,7 @@ export class PlanService {
   // since SyncService itself depends on PlanService for local reads/writes).
   planSaved$ = new Subject<Plan>();
   planDeleted$ = new Subject<string>();
-  completionCountChanged$ = new Subject<{ planId: string; count: number }>();
+  completionCountChanged$ = new Subject<{ planId: string; count: number; lastCompletedAt?: number }>();
 
   constructor(private http: HttpClient) {}
 
@@ -66,12 +73,45 @@ export class PlanService {
     return score;
   }
 
-  // Salvar ou atualizar plano (usuário marcando capítulos)
-  async save(plan: Plan): Promise<void> {
-    plan.updatedAt = Date.now();
+  /**
+   * Salvar ou atualizar plano (usuário marcando capítulos).
+   *
+   * A chapter already marked as heard never goes back to unheard here, even
+   * when the plan being saved is an older copy (a page's, or a sync merge
+   * that read it before the last chapter ended): its marks are kept. Only
+   * resetting a day (`resetDays`) or restarting the plan (`restart`) unmarks.
+   */
+  async save(plan: Plan, opts: SaveOptions = {}): Promise<void> {
     const db = await dbPromise;
+    if (!opts.restart) {
+      const stored: Plan | undefined = await db.get('plans', plan.id);
+      if (stored && this.keepCompleted(plan, stored, opts.resetDays ?? [])) {
+        plan.stoppedAt = this.stoppedAt(plan);
+        plan.daysRemaining = plan.days + 1 - plan.stoppedAt.day;
+      }
+    }
+    plan.updatedAt = Date.now();
     await db.put('plans', plan);
     this.planSaved$.next(plan);
+  }
+
+  /** Copies onto `plan` the chapters `stored` has marked, except in the days being reset. Returns whether any was restored. */
+  keepCompleted(plan: Plan, stored: Plan, resetDays: number[] = []): boolean {
+    let restored = false;
+    for (const goal of plan.goals) {
+      if (resetDays.includes(goal.day)) continue;
+      const before = stored.goals.find(g => g.day === goal.day);
+      if (!before) continue;
+      goal.portions.forEach((portion, i) => {
+        const old = before.portions[i];
+        if (portion.completed || !old?.completed) return;
+        if (old.bookIdx !== portion.bookIdx || old.chapter !== portion.chapter) return;
+        portion.completed = true;
+        restored = true;
+      });
+      goal.completed = goal.portions.every(p => p.completed);
+    }
+    return restored;
   }
 
   // Carregar um plano específico
@@ -97,7 +137,7 @@ export class PlanService {
   // do progresso, já que o progresso é resetado a cada reinício).
   async incrementCompletionCount(planId: string): Promise<number> {
     const count = (await this.getCompletionCount(planId)) + 1;
-    await this.setCompletionCount(planId, count);
+    await this.setCompletionCount(planId, count, Date.now());
     return count;
   }
 
@@ -109,10 +149,21 @@ export class PlanService {
 
   // Sets the count directly (used by the increment above, and by
   // SyncService when reconciling with a remote count during merge).
-  async setCompletionCount(planId: string, count: number): Promise<void> {
+  // Without lastCompletedAt, the date already stored is kept.
+  async setCompletionCount(planId: string, count: number, lastCompletedAt?: number): Promise<void> {
     const db = await dbPromise;
-    await db.put('plan_completions', { id: planId, count });
-    this.completionCountChanged$.next({ planId, count });
+    lastCompletedAt ??= (await db.get('plan_completions', planId))?.lastCompletedAt;
+    await db.put('plan_completions', { id: planId, count, ...(lastCompletedAt ? { lastCompletedAt } : {}) });
+    this.completionCountChanged$.next({ planId, count, lastCompletedAt });
+  }
+
+  /** When each plan was last finished, for the plans whose date is known. */
+  async getAllCompletionDates(): Promise<Record<string, number>> {
+    const db = await dbPromise;
+    const map: Record<string, number> = {};
+    for(const rec of await db.getAll('plan_completions'))
+      if(rec.lastCompletedAt) map[rec.id] = rec.lastCompletedAt;
+    return map;
   }
 
   async getAllCompletionCounts(): Promise<Record<string, number>> {
@@ -136,7 +187,7 @@ export class PlanService {
     plan.status = 'not started';
     plan.startedAt = new Date().toISOString();
 
-    await this.save(plan);
+    await this.save(plan, { restart: true });
     return plan;
   }
 }

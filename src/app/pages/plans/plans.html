@@ -100,8 +100,8 @@
             </div>
           }
         </div>
-      } @else {
-        <!-- Nenhum plano ativo -->
+      } @else if (startedPlans.length === 0) {
+        <!-- Nenhum plano em andamento (with plans in progress, their tab says it all) -->
         <div class="no-plan-section">
           <ion-icon class="big-icon" name="bookmark-outline"></ion-icon>
           <h3>{{ 'plans.no_active.title' | translate }}</h3>
@@ -110,26 +110,39 @@
       }
 
       <!-- ============================================= -->
-      <!-- SORT (both lists below) -->
+      <!-- TABS: in progress / available / completed -->
       <!-- ============================================= -->
-      <div class="sort-bar" role="group" [attr.aria-label]="'plans.sort.label' | translate">
-        <span class="sort-label">{{ 'plans.sort.label' | translate }}</span>
-        @for (mode of sortModes; track mode) {
-          <button type="button" class="sort-chip" [class.active]="sortMode === mode"
-                  [attr.aria-pressed]="sortMode === mode" (click)="setSort(mode)">
-            {{ 'plans.sort.' + mode | translate }}
-          </button>
+      <ion-segment class="plan-tabs" [value]="activeTab" (ionChange)="selectTab($event.detail.value)">
+        @for (tab of tabs; track tab) {
+          <ion-segment-button [value]="tab">
+            <ion-label>{{ 'plans.tabs.' + tab | translate }}</ion-label>
+          </ion-segment-button>
         }
-      </div>
+      </ion-segment>
+
+      <!-- ============================================= -->
+      <!-- SORT (the list below) -->
+      <!-- ============================================= -->
+      @if (activeList.length > 1) {
+        <div class="sort-bar" role="group" [attr.aria-label]="'plans.sort.label' | translate">
+          <span class="sort-label">{{ 'plans.sort.label' | translate }}</span>
+          @for (mode of sortModes; track mode) {
+            <button type="button" class="sort-chip" [class.active]="sortMode === mode"
+                    [attr.aria-pressed]="sortMode === mode" (click)="setSort(mode)">
+              {{ 'plans.sort.' + mode | translate }}
+            </button>
+          }
+        </div>
+      }
 
       <!-- ============================================= -->
       <!-- STARTED PLANS -->
       <!-- ============================================= -->
-      @if (startedPlans.length > 0) {
+      @if (activeTab === 'started') {
         <div class="section">
-          <h3 class="section-title">
-            <ion-icon name="time-outline"></ion-icon> {{ 'plans.started.title' | translate }}
-          </h3>
+          @if (startedPlans.length === 0 && currentPlan) {
+            <p class="empty-tab">{{ 'plans.tabs.empty_started' | translate }}</p>
+          }
           @for (plan of pageOf(sortedStarted, startedPage); track plan.id) {
             <ion-card class="plan-item">
               <ion-card-header>
@@ -189,12 +202,10 @@
       <!-- ============================================= -->
       <!-- AVAILABLE PLANS -->
       <!-- ============================================= -->
+      @if (activeTab === 'available') {
       <div class="section">
-        <h3 class="section-title">
-          <ion-icon name="library-outline"></ion-icon> {{ 'plans.available.title' | translate }}
-        </h3>
         @for (plan of pageOf(sortedAvailable, availablePage); track plan.id) {
-          <ion-card class="plan-item">
+          <ion-card class="plan-item" [id]="'plan-card-' + plan.id" [class.highlighted]="highlightedPlanId === plan.id">
             <ion-card-header>
               <ion-card-title>{{ planText(plan, 'title') }}</ion-card-title>
               @if (plan.author) {
@@ -239,6 +250,64 @@
           </div>
         }
       </div>
+      }
+
+      <!-- ============================================= -->
+      <!-- COMPLETED PLANS (history: a restart doesn't remove them) -->
+      <!-- ============================================= -->
+      @if (activeTab === 'completed') {
+        <div class="section">
+          @if (completedList.length === 0) {
+            <p class="empty-tab">{{ 'plans.tabs.empty_completed' | translate }}</p>
+          }
+          @for (plan of pageOf(completedList, completedPage); track plan.id) {
+            <ion-card class="plan-item">
+              <ion-card-header>
+                <ion-card-title>{{ planText(plan, 'title') }}</ion-card-title>
+                @if (plan.author) {
+                  <ion-card-subtitle>{{ 'plans.current.by' | translate }}: {{ planText(plan, 'author') }}</ion-card-subtitle>
+                }
+              </ion-card-header>
+              <ion-card-content>
+                @if (completionCount(plan) > 0) {
+                  <span class="completion-badge">
+                    {{ 'plans.times_completed' | translate: { count: completionCount(plan) } }}
+                  </span>
+                }
+                @if (lastCompletedOn(plan)) {
+                  <div class="plan-days">{{ 'plans.completed.last' | translate: { date: lastCompletedOn(plan) } }}</div>
+                }
+                <div class="plan-days">{{ plan.days }} {{ 'plans.days' | translate }}</div>
+                <div class="plan-buttons">
+                  @if (isInProgress(plan)) {
+                    <ion-button fill="outline" (click)="openStartedPlan(plan)">
+                      {{ 'plans.completed.in_progress' | translate }}
+                    </ion-button>
+                  } @else {
+                    <ion-button (click)="startPlan(plan)">
+                      {{ 'plans.buttons.restart' | translate }}
+                    </ion-button>
+                  }
+                </div>
+              </ion-card-content>
+            </ion-card>
+          }
+
+          @if (pageCountOf(completedList) > 1) {
+            <div class="pager">
+              <ion-button fill="clear" [disabled]="clampPage(completedList, completedPage) === 0"
+                          (click)="completedPage = clampPage(completedList, completedPage) - 1" [attr.aria-label]="'plans.pager.previous' | translate">
+                <ion-icon slot="icon-only" name="chevron-back"></ion-icon>
+              </ion-button>
+              <span class="pager-label">{{ clampPage(completedList, completedPage) + 1 }} / {{ pageCountOf(completedList) }}</span>
+              <ion-button fill="clear" [disabled]="clampPage(completedList, completedPage) >= pageCountOf(completedList) - 1"
+                          (click)="completedPage = clampPage(completedList, completedPage) + 1" [attr.aria-label]="'plans.pager.next' | translate">
+                <ion-icon slot="icon-only" name="chevron-forward"></ion-icon>
+              </ion-button>
+            </div>
+          }
+        </div>
+      }
     </div>
   }
 </ion-content>

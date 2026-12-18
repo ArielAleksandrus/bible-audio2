@@ -37,7 +37,8 @@ export class SyncService {
     // Mirror local writes to Firestore as they happen (no-ops while signed out).
     this.planServ.planSaved$.subscribe(plan => void this.pushPlan(plan));
     this.planServ.planDeleted$.subscribe(id => void this.deletePlan(id));
-    this.planServ.completionCountChanged$.subscribe(({ planId, count }) => void this.pushCompletionCount(planId, count));
+    this.planServ.completionCountChanged$.subscribe(({ planId, count, lastCompletedAt }) =>
+      void this.pushCompletionCount(planId, count, lastCompletedAt));
   }
 
   private getFsModule() {
@@ -71,12 +72,13 @@ export class SyncService {
     }
   }
 
-  private async pushCompletionCount(planId: string, count: number): Promise<void> {
+  private async pushCompletionCount(planId: string, count: number, lastCompletedAt?: number): Promise<void> {
     const uid = this.authServ.currentUser?.uid;
     if (!uid) return;
     try {
       const [db, { doc, setDoc }] = await Promise.all([this.getDb(), this.getFsModule()]);
-      await setDoc(doc(db, 'users', uid, 'planCompletions', planId), { count });
+      // Firestore refuses undefined fields: the date goes only when known.
+      await setDoc(doc(db, 'users', uid, 'planCompletions', planId), lastCompletedAt ? { count, lastCompletedAt } : { count });
     } catch (err) {
       console.warn('SyncService: failed to push completion count', planId, err);
     }
@@ -124,19 +126,29 @@ export class SyncService {
       }
     }
 
-    const [remoteCountDocs, localCounts] = await Promise.all([
+    const [remoteCountDocs, localCounts, localDates] = await Promise.all([
       getDocs(collection(db, 'users', uid, 'planCompletions')),
-      this.planServ.getAllCompletionCounts()
+      this.planServ.getAllCompletionCounts(),
+      this.planServ.getAllCompletionDates()
     ]);
 
     const remoteCounts: Record<string, number> = {};
-    for (const d of remoteCountDocs.docs) remoteCounts[d.id] = (d.data() as { count: number }).count || 0;
+    const remoteDates: Record<string, number> = {};
+    for (const d of remoteCountDocs.docs) {
+      const data = d.data() as { count: number; lastCompletedAt?: number };
+      remoteCounts[d.id] = data.count || 0;
+      if (data.lastCompletedAt) remoteDates[d.id] = data.lastCompletedAt;
+    }
 
+    // Both only ever grow: the count and the date of the last completion take the larger side.
     const allCountIds = new Set([...Object.keys(localCounts), ...Object.keys(remoteCounts)]);
     for (const id of allCountIds) {
       const max = Math.max(localCounts[id] || 0, remoteCounts[id] || 0);
-      if (max !== (localCounts[id] || 0)) await this.planServ.setCompletionCount(id, max);
-      if (max !== (remoteCounts[id] || 0)) await this.pushCompletionCount(id, max);
+      const last = Math.max(localDates[id] || 0, remoteDates[id] || 0) || undefined;
+      if (max !== (localCounts[id] || 0) || (last || 0) !== (localDates[id] || 0))
+        await this.planServ.setCompletionCount(id, max, last);
+      if (max !== (remoteCounts[id] || 0) || (last || 0) !== (remoteDates[id] || 0))
+        await this.pushCompletionCount(id, max, last);
     }
 
     this.syncCompleted$.next();

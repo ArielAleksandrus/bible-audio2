@@ -5,7 +5,7 @@ import { PlanProgressService } from './plan-progress.service';
 import { AudioService } from './audio.service';
 import { PlanService } from './plan.service';
 import { PlanStatsService } from './plan-stats.service';
-import { UiService } from './ui.service';
+import { PlanCelebrationService } from './plan-celebration.service';
 import { appTestProviders } from '../../testing/test-providers';
 import { Plan } from '../models/plan';
 import { Track } from '../models/track';
@@ -43,7 +43,7 @@ describe('PlanProgressService', () => {
           incrementCompletionCount: vi.fn(async () => 1),
         } },
         { provide: PlanStatsService, useValue: { countComplete: vi.fn() } },
-        { provide: UiService, useValue: { alert: vi.fn(async () => {}) } },
+        { provide: PlanCelebrationService, useValue: { show: vi.fn(async () => {}) } },
       ],
     });
     service = TestBed.inject(PlanProgressService);
@@ -75,11 +75,13 @@ describe('PlanProgressService', () => {
   });
 
   it('completes the plan after its last chapter', async () => {
-    const ui = TestBed.inject(UiService);
+    const celebration = TestBed.inject(PlanCelebrationService);
     for (const [chapter, day] of [[6, 1], [7, 1], [8, 2]]) ended.next(track(chapter, { planDay: day }));
     await settle();
     expect(stored['annual'].status).toBe('completed');
     expect(TestBed.inject(PlanStatsService).countComplete).toHaveBeenCalledWith('annual');
-    expect(ui.alert).toHaveBeenCalledTimes(1);
+    // the celebration opens once, with the plan and how many times it was finished
+    expect(celebration.show).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(celebration.show).mock.calls[0][0].id).toBe('annual');
   });
 });

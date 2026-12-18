@@ -87,6 +87,62 @@ describe('Plans', () => {
     });
   });
 
+  describe('tabs', () => {
+    it('opens on "in progress" when there is a plan in it, else on "available"', () => {
+      const plans = TestBed.createComponent(Plans).componentInstance;
+      expect(plans.activeTab).toBe('available');
+      plans.startedPlans = [plan('a')];
+      expect(plans.activeTab).toBe('started');
+      plans.selectTab('completed');
+      expect(plans.activeTab).toBe('completed');
+    });
+
+    it('"completed" is a history: a plan restarted stays there, most recently finished first', () => {
+      const plans = TestBed.createComponent(Plans).componentInstance;
+      plans.availablePlans = [plan('never'), plan('old'), plan('done-saved')];
+      plans.startedPlans = [plan('restarted', { status: 'started' })];
+      plans.completedPlans = [plan('done-saved', { status: 'completed', updatedAt: 3_000 })];
+      plans.completionCounts = { old: 1, restarted: 2, 'done-saved': 1 };
+      plans.completionDates = { old: 1_000, restarted: 2_000, 'done-saved': 3_000 };
+      expect(plans.completedList.map(p => p.id)).toEqual(['done-saved', 'restarted', 'old']);
+      expect(plans.isInProgress(plans.completedList[1])).toBe(true);
+    });
+
+    it('starting a plan again from "completed" begins with nothing heard', () => {
+      const plans = TestBed.createComponent(Plans).componentInstance;
+      vi.spyOn(plans, 'play').mockResolvedValue(undefined);
+      const done = plan('p', { status: 'completed', days: 1,
+        goals: [{ day: 1, completed: true, portions: [{ bookIdx: 1, chapter: 1, completed: true }] }] });
+      plans.startPlan(done);
+      expect(done.goals[0].completed).toBe(false);
+      expect(done.goals[0].portions[0].completed).toBe(false);
+      expect(done.status).toBe('started');
+      expect(plans.activeTab).toBe('started');
+    });
+  });
+
+  describe('shared plan link (?plan=<id>)', () => {
+    it('shows the plan highlighted on its page of "available"', () => {
+      const plans = TestBed.createComponent(Plans).componentInstance;
+      plans.availablePlans = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(id => plan(id));
+      (plans as unknown as { linkedPlanId: string }).linkedPlanId = 'g';
+      (plans as unknown as { showLinkedPlan(): void }).showLinkedPlan();
+      expect(plans.activeTab).toBe('available');
+      expect(plans.availablePage).toBe(1);
+      expect(plans.highlightedPlanId).toBe('g');
+    });
+
+    it('opens it when the user already follows that plan', () => {
+      const plans = TestBed.createComponent(Plans).componentInstance;
+      const mine = plan('g', { status: 'started', days: 1, goals: [{ day: 1, portions: [] }] });
+      plans.startedPlans = [mine];
+      const open = vi.spyOn(plans, 'openStartedPlan').mockImplementation(() => {});
+      (plans as unknown as { linkedPlanId: string }).linkedPlanId = 'g';
+      (plans as unknown as { showLinkedPlan(): void }).showLinkedPlan();
+      expect(open).toHaveBeenCalledWith(mine);
+    });
+  });
+
   describe('playing a plan', () => {
     function setup() {
       const fixture = TestBed.createComponent(Plans);
@@ -117,6 +173,26 @@ describe('Plans', () => {
       const audio = TestBed.inject(AudioService);
       audio.isPlaying$.next(false);
       audio.currentTrack$.next(null);
+    });
+
+    it("a day's play button starts at its first chapter not yet completed", async () => {
+      const { plans, playPlaylist } = setup();
+      const tracks = [track('j1'), track('j2'), track('j3')];
+      vi.mocked(plans.buildTracks).mockResolvedValue(tracks);
+      plans.curTrackIdx = 0; // left over from opening the plan
+      const goal = { day: 1, portions: [
+        { bookIdx: 42, chapter: 1, completed: true },
+        { bookIdx: 42, chapter: 2, completed: true },
+        { bookIdx: 42, chapter: 3 },
+      ] };
+      plans.playGoal(goal);
+      await vi.waitFor(() => expect(playPlaylist).toHaveBeenCalledWith(tracks, 2));
+
+      // every chapter done: listen again from the first
+      goal.portions[2].completed = true;
+      plans.curTrackIdx = 2;
+      plans.playGoal(goal);
+      await vi.waitFor(() => expect(playPlaylist).toHaveBeenLastCalledWith(tracks, 0));
     });
 
     it('with "play on selection" off, resuming a plan loads it without calling play', async () => {

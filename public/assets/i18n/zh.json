@@ -73,7 +73,8 @@
       "resume": "继续",
       "open": "打开",
       "delete": "删除",
-      "start": "开始计划"
+      "start": "开始计划",
+      "restart": "重新开始"
     },
     "days": "天",
     "times_completed": "已完成 {{count}} 次",
@@ -86,6 +87,26 @@
     "pager": {
       "previous": "上一页",
       "next": "下一页"
+    },
+    "tabs": {
+      "started": "进行中",
+      "available": "可用",
+      "completed": "已完成",
+      "empty_started": "没有进行中的计划。请在“可用”标签中开始一个。",
+      "empty_completed": "你完成的计划会显示在这里。"
+    },
+    "completed": {
+      "last": "最近完成：{{date}}",
+      "in_progress": "进行中 — 打开"
+    },
+    "celebrate": {
+      "title": "恭喜！",
+      "subtitle_medal": "你完成了这个读经计划，获得一枚奖章。",
+      "subtitle_trophy": "你完成了一个长期计划，获得一座奖杯！",
+      "share": "分享",
+      "share_text": "我在 Bíblia Narrada 应用中完成了读经计划「{{title}}」。你也来亲近神的话语吧",
+      "copied": "消息已复制，可粘贴到任何地方分享。",
+      "close": "继续"
     }
   },
   "settings": {
@@ -260,7 +281,8 @@
     }
   },
   "common": {
-    "cancel": "取消"
+    "cancel": "取消",
+    "close": "关闭"
   },
   "rating_prompt": {
     "header": "喜欢 Bíblia Narrada 吗？",

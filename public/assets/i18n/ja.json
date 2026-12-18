@@ -73,7 +73,8 @@
       "resume": "再開",
       "open": "開く",
       "delete": "削除",
-      "start": "プランを開始"
+      "start": "プランを開始",
+      "restart": "もう一度始める"
     },
     "days": "日",
     "times_completed": "{{count}}回完了",
@@ -86,6 +87,26 @@
     "pager": {
       "previous": "前のページ",
       "next": "次のページ"
+    },
+    "tabs": {
+      "started": "進行中",
+      "available": "利用可能",
+      "completed": "完了",
+      "empty_started": "進行中のプランはありません。「利用可能」タブから始めましょう。",
+      "empty_completed": "完了したプランはここに表示されます。"
+    },
+    "completed": {
+      "last": "最終完了日：{{date}}",
+      "in_progress": "進行中 — 開く"
+    },
+    "celebrate": {
+      "title": "おめでとうございます！",
+      "subtitle_medal": "読書プランを完了し、メダルを獲得しました。",
+      "subtitle_trophy": "長いプランを完了し、トロフィーを獲得しました！",
+      "share": "シェア",
+      "share_text": "Bíblia Narrada アプリで読書プラン「{{title}}」を完了しました。あなたも神のことばにふれてみませんか",
+      "copied": "メッセージをコピーしました。好きな場所に貼り付けてシェアしてください。",
+      "close": "続ける"
     }
   },
   "settings": {
@@ -260,7 +281,8 @@
     }
   },
   "common": {
-    "cancel": "キャンセル"
+    "cancel": "キャンセル",
+    "close": "閉じる"
   },
   "rating_prompt": {
     "header": "Bíblia Narrada はいかがですか？",

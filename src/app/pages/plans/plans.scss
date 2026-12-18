@@ -240,3 +240,39 @@ ion-item.completed-row {
     outline-offset: 2px;
   }
 }
+
+/* ============================================= */
+/* Abas: em andamento / disponíveis / concluídos */
+/* ============================================= */
+.plan-tabs {
+  margin: 16px 16px 0;
+  width: auto;
+
+  // Whole names on a narrow phone: no capitals, and a long name may wrap.
+  ion-segment-button {
+    --padding-start: 4px;
+    --padding-end: 4px;
+    min-width: 0;
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 0.95rem;
+  }
+
+  ion-label {
+    white-space: normal;
+    line-height: 1.2;
+  }
+}
+
+.empty-tab {
+  margin: 8px 0 16px;
+  color: #555;
+  text-align: center;
+}
+
+/* The plan a shared link points at */
+.plan-item.highlighted {
+  outline: 3px solid #f2a900;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px rgba(242, 169, 0, 0.18);
+}

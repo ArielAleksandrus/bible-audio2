@@ -3,9 +3,9 @@ import { Subject } from 'rxjs';
 
 import { AudioService } from './audio.service';
 import { AnalyticsService } from './analytics.service';
-import { PlanService } from './plan.service';
+import { PlanService, SaveOptions } from './plan.service';
 import { PlanStatsService } from './plan-stats.service';
-import { UiService } from './ui.service';
+import { PlanCelebrationService } from './plan-celebration.service';
 import { Plan } from '../models/plan';
 import { Track } from '../models/track';
 
@@ -20,7 +20,7 @@ export class PlanProgressService {
   private planServ = inject(PlanService);
   private analytics = inject(AnalyticsService);
   private planStats = inject(PlanStatsService);
-  private ui = inject(UiService);
+  private celebration = inject(PlanCelebrationService);
 
   /** A plan whose progress was saved here; the Plans page shows it. */
   readonly planUpdated$ = new Subject<Plan>();
@@ -68,22 +68,26 @@ export class PlanProgressService {
   }
 
   /** Saves the plan's progress, and celebrates when its last day was just completed. */
-  async saveProgress(plan: Plan): Promise<void> {
-    this.checkCompleted(plan);
+  async saveProgress(plan: Plan, opts: SaveOptions = {}): Promise<void> {
     plan.stoppedAt = this.planServ.stoppedAt(plan);
     plan.daysRemaining = plan.days + 1 - plan.stoppedAt.day;
-    await this.planServ.save(plan);
+    await this.planServ.save(plan, opts);
+    // After the save: it may have brought back chapters an older copy lacked.
+    if (this.checkCompleted(plan)) await this.planServ.save(plan, opts);
     this.planUpdated$.next(plan);
   }
 
-  private checkCompleted(plan: Plan): void {
-    if (plan.status === 'completed' || !plan.goals.every(goal => goal.completed)) return;
+  /** Marks the plan completed when its last chapter was just heard; returns whether it did. */
+  private checkCompleted(plan: Plan): boolean {
+    if (plan.status === 'completed' || !plan.goals.every(goal => goal.completed)) return false;
     plan.status = 'completed';
     this.analytics.planCompleted(plan.id);
     // Personal count (the "completed Nx" badge) and, separately, the global one.
-    void this.planServ.incrementCompletionCount(plan.id).then(count =>
-      this.completionCounted$.next({ planId: plan.id, count }));
+    void this.planServ.incrementCompletionCount(plan.id).then(count => {
+      this.completionCounted$.next({ planId: plan.id, count });
+      void this.celebration.show(plan, count);
+    });
     this.planStats.countComplete(plan.id);
-    void this.ui.alert("Parabéns, você finalizou o plano de leitura!");
+    return true;
   }
 }

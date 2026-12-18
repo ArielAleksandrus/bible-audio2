@@ -1,10 +1,11 @@
 import { Component, ChangeDetectorRef, DestroyRef, ViewChild, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router } from '@angular/router';
+import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import { TranslateService, TranslatePipe } from '@ngx-translate/core';
 import {
   IonButton, IonButtons, IonCard, IonCardContent, IonCardHeader, IonCardSubtitle, IonCardTitle,
-  IonContent, IonHeader, IonIcon, IonItem, IonLabel, IonList, IonProgressBar, IonTitle, IonToolbar,
+  IonContent, IonHeader, IonIcon, IonItem, IonLabel, IonList, IonProgressBar, IonSegment, IonSegmentButton,
+  IonTitle, IonToolbar,
   ModalController,
 } from '@ionic/angular';
 
@@ -25,6 +26,7 @@ import { combineLatest } from 'rxjs';
 import { Plan, DailyGoal } from '../../models/plan';
 import { Track } from '../../models/track';
 import { SamplePlan } from '../../data/my-plans';
+import { PENDING_BIBLE_LINK, PENDING_PLAN_LINK, planText } from '../../utils/plan-text';
 
 import { Bible } from '@arielaleksandrus/bible-picker';
 
@@ -34,8 +36,10 @@ import { ConfirmationDialog } from '../../confirmation-dialog/confirmation-dialo
 const PRELOAD_DAYS = 7;
 /** Days per page in the current plan's day list (a week at a time). */
 const PAGE_SIZE = 7;
-/** Plans per page in the "started" and "available" lists. */
+/** Plans per page in the "started", "available" and "completed" lists. */
 const LIST_PAGE_SIZE = 5;
+
+export type PlanTab = 'started' | 'available' | 'completed';
 
 @Component({
   selector: 'app-plans',
@@ -43,6 +47,7 @@ const LIST_PAGE_SIZE = 5;
     TranslatePipe,
     IonHeader, IonToolbar, IonTitle, IonButtons, IonButton, IonIcon, IonContent, IonList, IonItem,
     IonLabel, IonProgressBar, IonCard, IonCardHeader, IonCardTitle, IonCardSubtitle, IonCardContent,
+    IonSegment, IonSegmentButton,
   ],
   templateUrl: './plans.html',
   styleUrl: './plans.scss',
@@ -52,6 +57,17 @@ export class Plans {
   startedPlans: Plan[] = [];
   completedPlans: Plan[] = [];
   completionCounts: Record<string, number> = {};
+  /** When each plan was last finished (ms since epoch), where known. */
+  completionDates: Record<string, number> = {};
+
+  readonly tabs: PlanTab[] = ['started', 'available', 'completed'];
+  /** The tab the user picked; until then, "in progress" when there is one, else "available". */
+  private chosenTab: PlanTab | null = null;
+  completedPage = 0;
+  /** The plan a shared link points at (?plan=<id>), shown highlighted in "available". */
+  highlightedPlanId?: string;
+  private linkedPlanId?: string;
+  private route = inject(ActivatedRoute);
 
   currentPlan?: Plan;
   currentDay: number = 1;
@@ -87,6 +103,47 @@ export class Plans {
   /** A plan whose playback was asked for and hasn't begun yet (see countListenWhenPlaybackStarts). */
   private pendingListen?: string;
 
+  get activeTab(): PlanTab {
+    return this.chosenTab ?? (this.startedPlans.length > 0 ? 'started' : 'available');
+  }
+  selectTab(tab: PlanTab | string | number | undefined) {
+    if (tab === 'started' || tab === 'available' || tab === 'completed') this.chosenTab = tab;
+  }
+
+  /**
+   * Every plan finished at least once — a history, apart from the plan's
+   * progress: restarting a plan begins a new run and it stays listed here.
+   * Most recently finished first, unless a sort is chosen.
+   */
+  get completedList(): Plan[] {
+    const byId = new Map<string, Plan>();
+    // Catalog copies first (clean texts), then saved ones for plans no longer in the catalog.
+    for (const plan of [...this.availablePlans, ...this.startedPlans, ...this.completedPlans])
+      if (!byId.has(plan.id)) byId.set(plan.id, plan);
+    const finished = [...byId.values()].filter(plan =>
+      this.completionCount(plan) > 0 || this.completedPlans.some(p => p.id === plan.id));
+    const when = (plan: Plan) => this.completionDates[plan.id]
+      ?? this.completedPlans.find(p => p.id === plan.id)?.updatedAt ?? 0;
+    finished.sort((a, b) => when(b) - when(a));
+    return this.sorted(finished);
+  }
+
+  /** The date it was last finished, in the app's language; empty when unknown. */
+  lastCompletedOn(plan: Plan): string {
+    const at = this.completionDates[plan.id] ?? this.completedPlans.find(p => p.id === plan.id)?.updatedAt;
+    return at ? new Date(at).toLocaleDateString(this.translate.currentLang || undefined) : '';
+  }
+
+  /** The plans of the tab being shown. */
+  get activeList(): Plan[] {
+    const tab = this.activeTab;
+    return tab === 'started' ? this.startedPlans : tab === 'available' ? this.availablePlans : this.completedList;
+  }
+
+  isInProgress(plan: Plan): boolean {
+    return this.startedPlans.some(p => p.id === plan.id);
+  }
+
   get sortedStarted(): Plan[] { return this.sorted(this.startedPlans); }
   get sortedAvailable(): Plan[] { return this.sorted(this.availablePlans); }
 
@@ -112,7 +169,7 @@ export class Plans {
   setSort(mode: PlanSort) {
     this.sortMode = this.sortMode === mode ? null : mode;
     this.prefs.setPlanSort(this.sortMode);
-    this.startedPage = this.availablePage = 0;
+    this.startedPage = this.availablePage = this.completedPage = 0;
   }
 
   pageCountOf(plans: Plan[]): number {
@@ -163,11 +220,6 @@ export class Plans {
     private inAppBrowserWarning: InAppBrowserWarningService
   ) {
 
-    if(!localStorage.getItem("selectedBible")) {
-      void this.router.navigateByUrl('/home');
-      return;
-    }
-
     this.sortMode = this.prefs.planSort;
     // Another version of the language was chosen: plan audio follows it.
     this.bibleServ.bibleChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(bible => {
@@ -175,7 +227,32 @@ export class Plans {
       this.cdr.markForCheck();
     });
 
-    let selected = localStorage.getItem("selectedBible") || "";
+    // The tab page is kept alive: when it was first opened before a language
+    // was chosen, the Bible is loaded on the way back instead of leaving the
+    // page empty. (ionViewWillEnter doesn't fire then: the page never entered.)
+    this.router.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(event => {
+      if(event instanceof NavigationEnd && event.urlAfterRedirects.startsWith('/plans')
+         && !this.bibleData && localStorage.getItem("selectedBible")) this.loadBible();
+    });
+
+    if(!localStorage.getItem("selectedBible")) {
+      // A shared plan link opened before choosing a language: Home takes the
+      // user back to the plan once the language is chosen.
+      // From the navigation itself: when a link opens the installed app, the
+      // address bar hasn't changed yet at this point.
+      const query = this.router.currentNavigation()?.extractedUrl.queryParamMap;
+      const linked = query?.get('plan');
+      if(linked) localStorage.setItem(PENDING_PLAN_LINK, linked);
+      const bible = query?.get('bible');
+      if(bible) localStorage.setItem(PENDING_BIBLE_LINK, bible);
+      void this.router.navigateByUrl('/home');
+      return;
+    }
+    this.loadBible();
+  }
+
+  private loadBible() {
+    const selected = localStorage.getItem("selectedBible") || "";
     this.bibleServ.loadBibleVersion(selected.split("-")[0], selected.split("-")[1]).then(res => {
       if(res) {
         this.bibleData = res;
@@ -188,7 +265,6 @@ export class Plans {
         void this.router.navigateByUrl('/home');
       }
     });
-
   }
 
   // Plan title/author/description come from the plan JSON in a single base language.
@@ -196,11 +272,7 @@ export class Plans {
   // plan_content.<planId>.<field>; if no translation exists for the current
   // language, the original text from the plan is used.
   planText(plan: Plan | undefined, field: 'title' | 'author' | 'description'): string {
-    if(!plan) return '';
-    const original = plan[field] as string | undefined;
-    const key = `plan_content.${plan.id}.${field}`;
-    const translated = this.translate.instant(key);
-    return (translated && translated !== key) ? translated : (original || '');
+    return planText(this.translate, plan, field);
   }
 
   completionCount(plan: Plan): number {
@@ -226,6 +298,7 @@ export class Plans {
     this.planProgress.completionCounted$.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(({ planId, count }) => {
         this.completionCounts[planId] = count;
+        this.completionDates[planId] = Date.now();
         this.cdr.markForCheck();
       });
 
@@ -233,6 +306,14 @@ export class Plans {
     this.syncServ.syncCompleted$.subscribe(() => this._loadPlans());
 
     this.countListenWhenPlaybackStarts();
+
+    // A shared link (?plan=<id>): show that plan once the lists are loaded.
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
+      const id = params.get('plan');
+      if (!id) return;
+      this.linkedPlanId = id;
+      this.showLinkedPlan();
+    });
 
     // Only "most listened" needs these. If they can't be fetched the page
     // works the same and that order falls back to the catalog's.
@@ -273,7 +354,8 @@ export class Plans {
     for(let portion of goal.portions)
       portion.completed = completed;
 
-    void this.planProgress.saveProgress(this.currentPlan);
+    // Only an explicit reset of this day may unmark its chapters.
+    void this.planProgress.saveProgress(this.currentPlan, completed ? {} : { resetDays: [goal.day] });
   }
 
   /** A plan's progress was saved (a chapter heard to its end, or a day ticked): show it. */
@@ -291,6 +373,39 @@ export class Plans {
     }
     this._loadPlans();
     this.cdr.markForCheck();
+  }
+
+  /**
+   * The plan of a shared link: opened when the user already follows it,
+   * otherwise its card is shown highlighted in "available", ready to start.
+   * Waits for the catalog when it hasn't loaded yet.
+   */
+  private showLinkedPlan() {
+    const id = this.linkedPlanId;
+    if (!id) return;
+    const started = this.startedPlans.find(p => p.id === id);
+    if (started) {
+      this.linkedPlanId = undefined;
+      this.openStartedPlan(started);
+      this.clearPlanParam();
+      return;
+    }
+    const index = this.sortedAvailable.findIndex(p => p.id === id);
+    if (index < 0) return;
+    this.linkedPlanId = undefined;
+    this.chosenTab = 'available';
+    this.availablePage = Math.floor(index / LIST_PAGE_SIZE);
+    this.highlightedPlanId = id;
+    this.cdr.detectChanges();
+    setTimeout(() => document.getElementById(`plan-card-${id}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150);
+    this.clearPlanParam();
+  }
+
+  /** Drops ?plan= from the address so going back or reloading doesn't show it again. */
+  private clearPlanParam() {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { plan: null },
+      queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   /////////// START, RESUME, OPEN AND CLOSE PLANS ////////////
@@ -339,14 +454,22 @@ export class Plans {
   }
 
   startPlan(plan: Plan) {
+    // A new run: nothing heard yet, even when started again from "Concluídos".
+    for (const goal of plan.goals) {
+      goal.completed = false;
+      for (const portion of goal.portions) portion.completed = false;
+    }
+    delete plan.stoppedAt;
     plan.startedAt = new Date().toISOString();
     plan.status = "started";
+    this.chosenTab = 'started';
     this.planServ.get(plan.id).then(res => {
       if(res && res.status !== "completed") {
         void this.ui.alert("Plano já iniciado. Caso queira recomeçá-lo, remova-o antes de adicionar novamente");
         return;
       } else {
-        this.planServ.save(plan).then(_ => {
+        // Not started, or finished at 100%: (re)start from scratch.
+        this.planServ.save(plan, { restart: true }).then(_ => {
           this.openPlan(plan, 1);
         });
         this.analytics.planStarted(plan.id);
@@ -403,6 +526,10 @@ export class Plans {
   /** The play button of a day: an explicit request, so it plays whatever the "play on selection" setting says. */
   playGoal(goal: DailyGoal) {
     this.currentDay = goal.day;
+    // Start at the day's first chapter not yet completed (the first one when
+    // all are done, to listen again) — not at an index left over from opening.
+    const pending = goal.portions.findIndex(p => !p.completed);
+    this.curTrackIdx = pending >= 0 ? pending : 0;
     this.pendingListen = this.currentPlan?.id;
     void this.play(true);
   }
@@ -468,10 +595,12 @@ export class Plans {
   }
 
   private _loadPlans() {
-    this.planServ.getAllCompletionCounts().then(counts => {
-      this.completionCounts = counts;
-      this.cdr.detectChanges();
-    });
+    Promise.all([this.planServ.getAllCompletionCounts(), this.planServ.getAllCompletionDates()])
+      .then(([counts, dates]) => {
+        this.completionCounts = counts;
+        this.completionDates = dates;
+        this.cdr.detectChanges();
+      });
 
     this.planServ.getAll().then(plans => {
       this.availablePlans = [];
@@ -500,6 +629,7 @@ export class Plans {
           }
         }
         this.cdr.detectChanges();
+        this.showLinkedPlan();
       });
     });
   }

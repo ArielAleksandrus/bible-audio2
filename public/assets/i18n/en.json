@@ -73,7 +73,8 @@
       "resume": "Resume",
       "open": "Open",
       "delete": "Delete",
-      "start": "Start Plan"
+      "start": "Start Plan",
+      "restart": "Start again"
     },
     "days": "days",
     "times_completed": "Completed {{count}}x",
@@ -86,6 +87,26 @@
     "pager": {
       "previous": "Previous page",
       "next": "Next page"
+    },
+    "tabs": {
+      "started": "In progress",
+      "available": "Available",
+      "completed": "Completed",
+      "empty_started": "No plan in progress. Start one in the Available tab.",
+      "empty_completed": "The plans you finish show up here."
+    },
+    "completed": {
+      "last": "Last completed: {{date}}",
+      "in_progress": "In progress — open"
+    },
+    "celebrate": {
+      "title": "Congratulations!",
+      "subtitle_medal": "You finished the reading plan and earned a medal.",
+      "subtitle_trophy": "You finished a long plan and earned a trophy!",
+      "share": "Share",
+      "share_text": "I finished the reading plan '{{title}}' in the Bíblia Narrada app. Come connect with God's word too",
+      "copied": "Message copied. Paste it wherever you want to share.",
+      "close": "Continue"
     }
   },
   "settings": {
@@ -260,7 +281,8 @@
     }
   },
   "common": {
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "close": "Close"
   },
   "rating_prompt": {
     "header": "Enjoying Bíblia Narrada?",

@@ -73,7 +73,8 @@
       "resume": "Retomar",
       "open": "Abrir",
       "delete": "Excluir",
-      "start": "Começar Plano"
+      "start": "Começar Plano",
+      "restart": "Recomeçar"
     },
     "days": "dias",
     "times_completed": "Concluído {{count}}x",
@@ -86,6 +87,26 @@
     "pager": {
       "previous": "Página anterior",
       "next": "Próxima página"
+    },
+    "tabs": {
+      "started": "Em andamento",
+      "available": "Disponíveis",
+      "completed": "Concluídos",
+      "empty_started": "Nenhum plano em andamento. Comece um na aba Disponíveis.",
+      "empty_completed": "Os planos que você terminar aparecem aqui."
+    },
+    "completed": {
+      "last": "Última conclusão: {{date}}",
+      "in_progress": "Em andamento — abrir"
+    },
+    "celebrate": {
+      "title": "Parabéns!",
+      "subtitle_medal": "Você concluiu o plano de leitura e ganhou uma medalha.",
+      "subtitle_trophy": "Você concluiu um plano longo e ganhou um troféu!",
+      "share": "Compartilhar",
+      "share_text": "Eu terminei o plano de leitura '{{title}}' no app Bíblia Narrada. Venha você também se conectar à palavra de Deus",
+      "copied": "Mensagem copiada. Cole onde quiser compartilhar.",
+      "close": "Continuar"
     }
   },
   "settings": {
@@ -260,7 +281,8 @@
     }
   },
   "common": {
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "close": "Fechar"
   },
   "rating_prompt": {
     "header": "Está gostando do Bíblia Narrada?",

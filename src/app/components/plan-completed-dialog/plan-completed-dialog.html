@@ -1,0 +1,32 @@
+<div class="plan-completed">
+  <ion-button class="close-button" fill="clear" (click)="close()" [attr.aria-label]="'common.close' | translate">
+    <ion-icon slot="icon-only" name="close"></ion-icon>
+  </ion-button>
+
+  <div class="award" [class.trophy]="trophy" aria-hidden="true">
+    <ion-icon [name]="trophy ? 'trophy' : 'ribbon'"></ion-icon>
+  </div>
+
+  <h2 class="congrats">{{ 'plans.celebrate.title' | translate }}</h2>
+  <p class="subtitle">
+    {{ (trophy ? 'plans.celebrate.subtitle_trophy' : 'plans.celebrate.subtitle_medal') | translate }}
+  </p>
+
+  <h3 class="plan-name">{{ title }}</h3>
+  @if (count > 1) {
+    <span class="completion-badge">{{ 'plans.times_completed' | translate: { count } }}</span>
+  }
+  @if (description) {
+    <p class="plan-description">{{ description }}</p>
+  }
+
+  <div class="actions">
+    <ion-button expand="block" (click)="share()">
+      <ion-icon slot="start" name="share-outline"></ion-icon>
+      {{ 'plans.celebrate.share' | translate }}
+    </ion-button>
+    <ion-button expand="block" fill="clear" (click)="close()">
+      {{ 'plans.celebrate.close' | translate }}
+    </ion-button>
+  </div>
+</div>

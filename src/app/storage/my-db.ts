@@ -52,6 +52,8 @@ interface AudioAppDB extends DBSchema {
     value: {
       id: string; // plan id
       count: number;
+      /** When it was last finished (ms since epoch); absent for completions from before 3.5.2. */
+      lastCompletedAt?: number;
     };
   };
   /** Usage events waiting to go to our own statistics server (AnalyticsService). */

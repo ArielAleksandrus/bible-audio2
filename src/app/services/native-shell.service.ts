@@ -40,6 +40,13 @@ export class NativeShellService {
     // higher priority; this only runs when nothing else handled it. The
     // empty Capacitor listener turns off its default "WebView history back /
     // exit app" so the two don't both act on one press.
+    // A web link of ours (e.g. a shared plan, /plans?plan=…) opened the app
+    // (Android App Links / iOS Universal Links): show that page here.
+    await App.addListener('appUrlOpen', ({ url }) => {
+      const path = appPathOf(url);
+      if (path) void this.router.navigateByUrl(path);
+    });
+
     await App.addListener('backButton', () => {});
     this.platform.backButton.subscribeWithPriority(-1, () => {
       if (!this.router.url.startsWith('/home')) {
@@ -72,5 +79,19 @@ export class NativeShellService {
     });
 
     await this.notifications.rescheduleIfSubscribed();
+  }
+}
+
+/** Hosts whose links open the app (they serve the App Links / Universal Links files). */
+export const APP_LINK_HOSTS = ['bible-audio2.vercel.app'];
+
+/** The in-app route of one of our web links ("/plans?plan=x"), or null for any other URL. */
+export function appPathOf(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || !APP_LINK_HOSTS.includes(u.hostname)) return null;
+    return (u.pathname || '/') + u.search;
+  } catch {
+    return null;
   }
 }

@@ -1,4 +1,6 @@
 import { Component, ChangeDetectorRef, DestroyRef, OnInit, ViewChild, ViewEncapsulation, inject } from '@angular/core';
+import { Router } from '@angular/router';
+import { PENDING_BIBLE_LINK, PENDING_PLAN_LINK } from '../../utils/plan-text';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AsyncPipe, DecimalPipe } from '@angular/common';
 import { TranslateService, TranslatePipe } from '@ngx-translate/core';
@@ -93,6 +95,7 @@ export class Home implements OnInit, ViewWillEnter {
   private prefs = inject(PreferencesService);
   private voiceDownload = inject(VoiceDownloadService);
   private actionSheets = inject(ActionSheetController);
+  private router = inject(Router);
 
   constructor(
     private audioService: AudioService,
@@ -147,11 +150,15 @@ export class Home implements OnInit, ViewWillEnter {
       this.availableMB = res;
     });
 
-    // force language selection if not found
-    if(!localStorage.getItem("selectedBible"))
-      this.openLanguageSelector();
-    else
+    // force language selection if not found — unless a shared link brought
+    // the sharer's Bible, which is then used without asking
+    if(!localStorage.getItem("selectedBible")) {
+      const linked = this.linkedBible();
+      if (linked) void this.selectBible(linked, true);
+      else this.openLanguageSelector();
+    } else {
       this.init();
+    }
   }
 
   // Tabs keep this page alive; refresh the downloaded/partial colouring when
@@ -335,19 +342,41 @@ export class Home implements OnInit, ViewWillEnter {
     });
     await modal.present();
     const { data: langVersion } = await modal.onDidDismiss<string>();
-    {
-      if (langVersion) {
-        localStorage.setItem("selectedBible", langVersion);
-        let bible: Bible|undefined = await this.bibleServ.downloadAndSaveBible(langVersion.split("-")[0], langVersion.split("-")[1]);
-        if(!bible) {
-          await this.ui.alert("Error fetching bible version. Select another language");
-          localStorage.removeItem("selectedBible");
-          this.openLanguageSelector();
-          return;
-        }
-        this.appState.markLanguageSelected();
-        this.init();
-      }
+    if (langVersion) await this.selectBible(langVersion);
+  }
+
+  /** The Bible a shared link came with ("pt-otb"), when it's one this app offers. */
+  private linkedBible(): string | undefined {
+    const key = localStorage.getItem(PENDING_BIBLE_LINK);
+    localStorage.removeItem(PENDING_BIBLE_LINK);
+    const [lang, version] = (key ?? '').split('-');
+    const entry = lang && version ? catalogEntry(lang, version) : undefined;
+    return entry && !entry.hidden ? `${entry.lang}-${entry.version}` : undefined;
+  }
+
+  /**
+   * Downloads and selects a Bible. If it fails, the language picker opens
+   * (with a message, unless the Bible came from a link: then the picker is
+   * simply the usual first step).
+   */
+  private async selectBible(langVersion: string, fromLink = false) {
+    const bible: Bible|undefined = await this.bibleServ.downloadAndSaveBible(langVersion.split("-")[0], langVersion.split("-")[1]);
+    if(!bible) {
+      if (!fromLink) await this.ui.alert("Error fetching bible version. Select another language");
+      this.openLanguageSelector();
+      return;
+    }
+    // Only once it is saved: a page that sees a chosen Bible must be able to
+    // load it (the Plans page, opened by a link, would otherwise find none
+    // mid-download and send the user back to the picker).
+    localStorage.setItem("selectedBible", langVersion);
+    this.appState.markLanguageSelected();
+    this.init();
+    // Came from a shared plan link: go show that plan.
+    const linkedPlan = localStorage.getItem(PENDING_PLAN_LINK);
+    if (linkedPlan) {
+      localStorage.removeItem(PENDING_PLAN_LINK);
+      void this.router.navigate(['/plans'], { queryParams: { plan: linkedPlan } });
     }
   }
 
