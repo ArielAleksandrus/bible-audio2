@@ -6,7 +6,7 @@ App name:
 Bíblia Narrada: Áudio Offline
 
 Short description:
-Ouça a Bíblia em áudio offline, com a tela bloqueada e pelos botões do carro.
+Ouça a Bíblia em áudio offline, com a tela bloqueada e no Android Auto.
 
 Full description:
 Bíblia Narrada é um app para ouvir a Bíblia em áudio, onde você estiver — mesmo sem internet, com a tela bloqueada ou dirigindo.
@@ -22,6 +22,7 @@ FEITO PARA OUVIR SEM INTERRUPÇÕES
 • Continua tocando com a tela bloqueada
 • Os capítulos seguem um após o outro, sem pausas
 • Controle pela tela de bloqueio, fone de ouvido ou botões do carro via Bluetooth: tocar, pausar, avançar, voltar
+• Android Auto na tela do carro: escolha livro e capítulo, continue de onde parou ou peça por voz
 • Mini player sempre visível, com avanço e retrocesso de 10 segundos
 
 PLANOS DE LEITURA
@@ -56,7 +57,7 @@ App name:
 Bíblia Narrada: Áudio Offline
 
 Short description:
-Ouça a Bíblia em áudio offline, com o ecrã bloqueado e pelos botões do carro.
+Ouça a Bíblia em áudio offline, com o ecrã bloqueado e no Android Auto.
 
 Full description:
 Bíblia Narrada é uma app para ouvir a Bíblia em áudio, onde quer que esteja — mesmo sem internet, com o ecrã bloqueado ou a conduzir.
@@ -72,6 +73,7 @@ FEITO PARA OUVIR SEM INTERRUPÇÕES
 • Continua a tocar com o ecrã bloqueado
 • Os capítulos seguem um após o outro, sem pausas
 • Controle pelo ecrã de bloqueio, auscultadores ou botões do carro via Bluetooth: tocar, pausar, avançar, voltar
+• Android Auto na tela do carro: escolha livro e capítulo, continue de onde parou ou peça por voz
 • Mini player sempre visível, com avanço e retrocesso de 10 segundos
 
 PLANOS DE LEITURA
@@ -106,7 +108,7 @@ App name:
 Narrated Bible: Offline Audio
 
 Short description:
-Listen to the Bible offline, with the screen locked and from your car controls.
+Listen to the Bible offline, with the screen locked and on Android Auto.
 
 Full description:
 Narrated Bible is an app for listening to the Bible wherever you are — even without internet, with the screen locked, or while driving.
@@ -122,6 +124,7 @@ MADE FOR UNINTERRUPTED LISTENING
 • Keeps playing with the screen locked
 • Chapters play one after another, without gaps
 • Control playback from the lock screen, headphones, or your car's Bluetooth buttons: play, pause, next, previous
+• Android Auto on your car screen: pick a book and chapter, continue where you left off, or ask by voice
 • Always-visible mini player with 10-second skip forward and back
 
 READING PLANS
@@ -156,7 +159,7 @@ App name:
 Narrated Bible: Offline Audio
 
 Short description:
-Listen to the Bible offline, with the screen locked and from your car controls.
+Listen to the Bible offline, with the screen locked and on Android Auto.
 
 Full description:
 Narrated Bible is an app for listening to the Bible wherever you are — even without internet, with the screen locked, or while driving.
@@ -172,6 +175,7 @@ MADE FOR UNINTERRUPTED LISTENING
 • Keeps playing with the screen locked
 • Chapters play one after another, without gaps
 • Control playback from the lock screen, headphones, or your car's Bluetooth buttons: play, pause, next, previous
+• Android Auto on your car screen: pick a book and chapter, continue where you left off, or ask by voice
 • Always-visible mini player with 10-second skip forward and back
 
 READING PLANS
@@ -206,7 +210,7 @@ App name:
 Narrated Bible: Offline Audio
 
 Short description:
-Listen to the Bible offline, with the screen locked and from your car controls.
+Listen to the Bible offline, with the screen locked and on Android Auto.
 
 Full description:
 Narrated Bible is an app for listening to the Bible wherever you are — even without internet, with the screen locked, or while driving.
@@ -222,6 +226,7 @@ MADE FOR UNINTERRUPTED LISTENING
 • Keeps playing with the screen locked
 • Chapters play one after another, without gaps
 • Control playback from the lock screen, headphones, or your car's Bluetooth buttons: play, pause, next, previous
+• Android Auto on your car screen: pick a book and chapter, continue where you left off, or ask by voice
 • Always-visible mini player with 10-second skip forward and back
 
 READING PLANS
@@ -256,7 +261,7 @@ App name:
 Narrated Bible: Offline Audio
 
 Short description:
-Listen to the Bible offline, with the screen locked and from your car controls.
+Listen to the Bible offline, with the screen locked and on Android Auto.
 
 Full description:
 Narrated Bible is an app for listening to the Bible wherever you are — even without internet, with the screen locked, or while driving.
@@ -272,6 +277,7 @@ MADE FOR UNINTERRUPTED LISTENING
 • Keeps playing with the screen locked
 • Chapters play one after another, without gaps
 • Control playback from the lock screen, headphones, or your car's Bluetooth buttons: play, pause, next, previous
+• Android Auto on your car screen: pick a book and chapter, continue where you left off, or ask by voice
 • Always-visible mini player with 10-second skip forward and back
 
 READING PLANS
@@ -306,7 +312,7 @@ App name:
 Narrated Bible: Offline Audio
 
 Short description:
-Listen to the Bible offline, with the screen locked and from your car controls.
+Listen to the Bible offline, with the screen locked and on Android Auto.
 
 Full description:
 Narrated Bible is an app for listening to the Bible wherever you are — even without internet, with the screen locked, or while driving.
@@ -322,6 +328,7 @@ MADE FOR UNINTERRUPTED LISTENING
 • Keeps playing with the screen locked
 • Chapters play one after another, without gaps
 • Control playback from the lock screen, headphones, or your car's Bluetooth buttons: play, pause, next, previous
+• Android Auto on your car screen: pick a book and chapter, continue where you left off, or ask by voice
 • Always-visible mini player with 10-second skip forward and back
 
 READING PLANS
@@ -356,7 +363,7 @@ App name:
 Narrated Bible: Offline Audio
 
 Short description:
-Listen to the Bible offline, with the screen locked and from your car controls.
+Listen to the Bible offline, with the screen locked and on Android Auto.
 
 Full description:
 Narrated Bible is an app for listening to the Bible wherever you are — even without internet, with the screen locked, or while driving.
@@ -372,6 +379,7 @@ MADE FOR UNINTERRUPTED LISTENING
 • Keeps playing with the screen locked
 • Chapters play one after another, without gaps
 • Control playback from the lock screen, headphones, or your car's Bluetooth buttons: play, pause, next, previous
+• Android Auto on your car screen: pick a book and chapter, continue where you left off, or ask by voice
 • Always-visible mini player with 10-second skip forward and back
 
 READING PLANS
@@ -406,7 +414,7 @@ App name:
 Narrated Bible: Offline Audio
 
 Short description:
-Listen to the Bible offline, with the screen locked and from your car controls.
+Listen to the Bible offline, with the screen locked and on Android Auto.
 
 Full description:
 Narrated Bible is an app for listening to the Bible wherever you are — even without internet, with the screen locked, or while driving.
@@ -422,6 +430,7 @@ MADE FOR UNINTERRUPTED LISTENING
 • Keeps playing with the screen locked
 • Chapters play one after another, without gaps
 • Control playback from the lock screen, headphones, or your car's Bluetooth buttons: play, pause, next, previous
+• Android Auto on your car screen: pick a book and chapter, continue where you left off, or ask by voice
 • Always-visible mini player with 10-second skip forward and back
 
 READING PLANS
@@ -456,7 +465,7 @@ App name:
 Biblia Narrada: Audio Offline
 
 Short description:
-Escucha la Biblia sin internet, con la pantalla bloqueada y desde tu auto.
+Escucha la Biblia sin internet, con la pantalla bloqueada y en Android Auto.
 
 Full description:
 Biblia Narrada es una app para escuchar la Biblia en audio donde estés — incluso sin internet, con la pantalla bloqueada o mientras manejas.
@@ -472,6 +481,7 @@ HECHA PARA ESCUCHAR SIN INTERRUPCIONES
 • Sigue sonando con la pantalla bloqueada
 • Los capítulos se reproducen uno tras otro, sin pausas
 • Controla la reproducción desde la pantalla de bloqueo, los auriculares o los botones del auto por Bluetooth: reproducir, pausar, siguiente, anterior
+• Android Auto en la pantalla del auto: elige libro y capítulo, continúa donde quedaste o pídelo por voz
 • Mini reproductor siempre visible, con avance y retroceso de 10 segundos
 
 PLANES DE LECTURA
@@ -506,7 +516,7 @@ App name:
 Biblia Narrada: Audio Offline
 
 Short description:
-Escucha la Biblia sin internet, con la pantalla bloqueada y desde tu coche.
+Escucha la Biblia sin internet, con la pantalla bloqueada y en Android Auto.
 
 Full description:
 Biblia Narrada es una app para escuchar la Biblia en audio donde estés — incluso sin internet, con la pantalla bloqueada o mientras conduces.
@@ -522,6 +532,7 @@ HECHA PARA ESCUCHAR SIN INTERRUPCIONES
 • Sigue sonando con la pantalla bloqueada
 • Los capítulos se reproducen uno tras otro, sin pausas
 • Controla la reproducción desde la pantalla de bloqueo, los auriculares o los botones del coche por Bluetooth: reproducir, pausar, siguiente, anterior
+• Android Auto en la pantalla del coche: elige libro y capítulo, continúa donde lo dejaste o pídelo por voz
 • Mini reproductor siempre visible, con avance y retroceso de 10 segundos
 
 PLANES DE LECTURA
@@ -556,7 +567,7 @@ App name:
 Biblia Narrada: Audio Offline
 
 Short description:
-Escucha la Biblia sin internet, con la pantalla bloqueada y desde tu auto.
+Escucha la Biblia sin internet, con la pantalla bloqueada y en Android Auto.
 
 Full description:
 Biblia Narrada es una app para escuchar la Biblia en audio donde estés — incluso sin internet, con la pantalla bloqueada o mientras manejas.
@@ -572,6 +583,7 @@ HECHA PARA ESCUCHAR SIN INTERRUPCIONES
 • Sigue sonando con la pantalla bloqueada
 • Los capítulos se reproducen uno tras otro, sin pausas
 • Controla la reproducción desde la pantalla de bloqueo, los auriculares o los botones del auto por Bluetooth: reproducir, pausar, siguiente, anterior
+• Android Auto en la pantalla del auto: elige libro y capítulo, continúa donde quedaste o pídelo por voz
 • Mini reproductor siempre visible, con avance y retroceso de 10 segundos
 
 PLANES DE LECTURA
@@ -606,7 +618,7 @@ App name:
 有声圣经：离线收听
 
 Short description:
-离线收听圣经音频，锁屏也能播放，并支持车载按键控制。
+离线收听圣经音频，锁屏也能播放，并支持 Android Auto。
 
 Full description:
 有声圣经是一款随时随地收听圣经音频的应用——即使没有网络、锁屏或正在开车也可以。
@@ -622,6 +634,7 @@ Full description:
 • 锁屏后继续播放
 • 章节连续播放，无停顿
 • 可通过锁屏界面、耳机或车载蓝牙按键控制：播放、暂停、下一章、上一章
+• 支持 Android Auto：在车载屏幕上选择书卷和章节、继续上次收听，或用语音点播
 • 迷你播放器始终可见，支持前进和后退 10 秒
 
 读经计划
@@ -656,7 +669,7 @@ App name:
 朗読聖書：オフライン音声
 
 Short description:
-聖書の朗読をオフラインで。画面ロック中も再生でき、車のボタンでも操作できます。
+聖書の朗読をオフラインで。画面ロック中も再生でき、Android Auto にも対応。
 
 Full description:
 朗読聖書は、どこにいても聖書の朗読を聴けるアプリです。インターネットがなくても、画面がロックされていても、運転中でも聴くことができます。
@@ -672,6 +685,7 @@ Full description:
 • 画面ロック中も再生を継続
 • 章が途切れることなく続けて再生
 • ロック画面、ヘッドホン、車の Bluetooth ボタンから操作：再生、一時停止、次へ、前へ
+• Android Auto に対応：車の画面で書と章を選択、続きから再生、音声での指定も可能
 • 常に表示されるミニプレーヤーで 10 秒の早送り・巻き戻し
 
 聖書通読プラン

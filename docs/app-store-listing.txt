@@ -1,5 +1,6 @@
 App Store Connect — textos da página (versão 2.0.1)
 Limites da Apple: nome 30, subtítulo 30, texto promocional 170, palavras-chave 100 (sem espaço depois da vírgula), descrição 4000.
+4.0.0: os trechos sobre CarPlay só podem ser enviados com a permissão de CarPlay aprovada pela Apple e ligada no build (docs/car-audio.md).
 Adaptado de docs/play-store-listing.txt: sem citar Android/Google Play, "iPhone" no lugar de celular, login com Apple e exclusão de conta.
 
 =====================================================================
@@ -18,8 +19,8 @@ Ouça a Bíblia sem internet, com a tela bloqueada e pelos botões do carro. Pla
 Palavras-chave:
 sagrada,escritura,evangelho,jesus,deus,salmos,versículo,devocional,leitura,plano,oração,cristão
 
-Novidades (3.4.0):
-Novo: relate uma falha ou envie sua opinião direto do player ou do texto do capítulo. Também corrigimos alguns versículos do texto em inglês e em espanhol.
+Novidades (4.0.0):
+Novo: CarPlay! Escolha livro e capítulo na tela do carro ou continue de onde parou. Os planos de leitura agora ficam em abas (em andamento, disponíveis e concluídos), e ao terminar um plano você ganha uma medalha e pode compartilhar a conquista.
 
 Descrição:
 Bíblia Narrada é um app para ouvir a Bíblia em áudio, onde você estiver — mesmo sem internet, com a tela bloqueada ou dirigindo.
@@ -35,6 +36,7 @@ FEITO PARA OUVIR SEM INTERRUPÇÕES
 • Continua tocando com a tela bloqueada
 • Os capítulos seguem um após o outro, sem pausas
 • Controle pela tela de bloqueio, fone de ouvido ou botões do carro via Bluetooth: tocar, pausar, avançar, voltar
+• CarPlay na tela do carro: escolha livro e capítulo ou continue de onde parou
 • Mini player sempre visível, com avanço e retrocesso de 10 segundos
 
 PLANOS DE LEITURA
@@ -77,8 +79,8 @@ Listen to the Bible offline, with the screen locked and from your car controls. 
 Palavras-chave:
 holy,scripture,gospel,jesus,god,psalms,verse,devotional,reading,plan,prayer,christian,listen,daily
 
-Novidades (3.4.0):
-New: report a problem or send feedback right from the player or the chapter text. We also fixed a few verses in the English and Spanish text.
+Novidades (4.0.0):
+New: CarPlay! Pick a book and chapter on your car screen, or continue where you left off. Reading plans are now in tabs (in progress, available and completed), and finishing a plan earns you a medal you can share.
 
 Descrição:
 Narrated Bible is an app for listening to the Bible wherever you are — even without internet, with the screen locked, or while driving.
@@ -94,6 +96,7 @@ MADE FOR UNINTERRUPTED LISTENING
 • Keeps playing with the screen locked
 • Chapters play one after another, without gaps
 • Control playback from the lock screen, headphones, or your car's Bluetooth buttons: play, pause, next, previous
+• CarPlay on your car screen: pick a book and chapter, or continue where you left off
 • Always-visible mini player with 10-second skip forward and back
 
 READING PLANS
@@ -136,8 +139,8 @@ Escucha la Biblia sin internet, con la pantalla bloqueada y desde los botones de
 Palavras-chave:
 santa,escritura,evangelio,jesus,dios,salmos,versículo,devocional,lectura,plan,oración,cristiano,oír
 
-Novidades (3.4.0):
-Nuevo: reporta un fallo o envía tus comentarios desde el reproductor o el texto del capítulo. También corregimos algunos versículos del texto en español y en inglés.
+Novidades (4.0.0):
+Nuevo: ¡CarPlay! Elige libro y capítulo en la pantalla del auto o continúa donde quedaste. Los planes de lectura ahora están en pestañas (en curso, disponibles y completados), y al terminar un plan ganas una medalla y puedes compartir tu logro.
 
 Descrição:
 Biblia Narrada es una app para escuchar la Biblia en audio donde estés — incluso sin internet, con la pantalla bloqueada o mientras manejas.
@@ -153,6 +156,7 @@ HECHA PARA ESCUCHAR SIN INTERRUPCIONES
 • Sigue sonando con la pantalla bloqueada
 • Los capítulos se reproducen uno tras otro, sin pausas
 • Controla la reproducción desde la pantalla de bloqueo, los auriculares o los botones del auto por Bluetooth: reproducir, pausar, siguiente, anterior
+• CarPlay en la pantalla del auto: elige libro y capítulo o continúa donde quedaste
 • Mini reproductor siempre visible, con avance y retroceso de 10 segundos
 
 PLANES DE LECTURA
@@ -195,8 +199,8 @@ Texto promocional:
 Palavras-chave:
 圣经,和合本,福音,耶稣,上帝,诗篇,经文,灵修,读经,计划,祷告,基督徒,有声书,每日
 
-Novidades (3.4.0):
-新功能：可以直接在播放器或章节文本中报告问题或发送反馈。我们还修正了英文和西班牙文文本中的部分经文。
+Novidades (4.0.0):
+新功能：支持 CarPlay！在车载屏幕上选择书卷和章节，或继续上次收听。读经计划现在按标签分类（进行中、可选、已完成），完成计划后可获得奖章并分享。
 
 Descrição:
 有声圣经是一款随时随地收听圣经音频的应用——即使没有网络、锁屏或正在开车也可以。
@@ -212,6 +216,7 @@ Descrição:
 • 锁屏后继续播放
 • 章节连续播放，无停顿
 • 可通过锁屏界面、耳机或车载蓝牙按键控制：播放、暂停、下一章、上一章
+• 支持 CarPlay：在车载屏幕上选择书卷和章节，或继续上次收听
 • 迷你播放器始终可见，支持前进和后退 10 秒
 
 读经计划
@@ -254,8 +259,8 @@ Texto promocional:
 Palavras-chave:
 聖書,バイブル,福音,イエス,神,詩篇,みことば,デボーション,通読,プラン,祈り,クリスチャン,朗読
 
-Novidades (3.4.0):
-新機能：プレーヤーや章の本文から、不具合の報告やご意見の送信ができるようになりました。英語とスペイン語の本文の一部の節も修正しました。
+Novidades (4.0.0):
+新機能：CarPlay に対応！車の画面で書と章を選択したり、続きから再生したりできます。通読プランはタブ（進行中・利用可能・完了）で整理され、完了するとメダルを獲得し、シェアできます。
 
 Descrição:
 朗読聖書は、どこにいても聖書の朗読を聴けるアプリです。インターネットがなくても、画面がロックされていても、運転中でも聴くことができます。
@@ -271,6 +276,7 @@ Descrição:
 • 画面ロック中も再生を継続
 • 章が途切れることなく続けて再生
 • ロック画面、ヘッドホン、車の Bluetooth ボタンから操作：再生、一時停止、次へ、前へ
+• CarPlay に対応：車の画面で書と章を選択、続きから再生も可能
 • 常に表示されるミニプレーヤーで 10 秒の早送り・巻き戻し
 
 聖書通読プラン

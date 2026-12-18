@@ -21,6 +21,7 @@ The goal is simple: pick chapters or a reading plan, download the audio to the d
 - **Download the whole Bible** — about 1.3 GB. The button is shown only when the device has enough free space; a warning is shown on cellular data.
 - **Reading plans** — start, resume, mark days complete, and play a day’s portions as a playlist. Progress is stored locally and can sync across devices.
 - **Lock screen and car controls** — play, pause, next, previous, and seek go through the Media Session API (notification shade, headset, Bluetooth head unit).
+- **Android Auto and CarPlay** — browse books and chapters, resume and search by voice (Android Auto) on the car screen. CarPlay only shows up once Apple grants the entitlement: see [docs/car-audio.md](docs/car-audio.md).
 - **Continuous chapters** — the next chapter is pre-downloaded into a blob and started on a second `<audio>` element *before* the current one finishes, so mobile browsers do not treat the handoff as a new autoplay (which they would block).
 - **Bible text beside the audio** — when you pick chapters on Home, the matching text is shown while it plays.
 - **Daily verse reminder** — optional Web Push, once a day, in the language of the selected Bible.
