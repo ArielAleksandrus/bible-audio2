@@ -17,6 +17,7 @@ import { AppStateService } from './services/app-state.service';
 import { UpdateService } from './services/update.service';
 import { UiService } from './services/ui.service';
 import { NativeShellService } from './services/native-shell.service';
+import { CarCatalogSyncService } from './services/car-catalog-sync.service';
 import { OtaService } from './services/ota.service';
 import { CatalogService } from './services/catalog.service';
 import { SafariWarningDialog } from './safari-warning-dialog/safari-warning-dialog';
@@ -67,6 +68,8 @@ export class App {
     // Marks a plan's chapter when it plays to its end, on any page.
     inject(PlanProgressService);
     inject(NativeShellService);
+    // Keeps Android Auto / CarPlay browse catalog synced with the active Bible.
+    inject(CarCatalogSyncService);
     // Store apps: confirms this bundle opened and looks for a newer one over the air.
     inject(OtaService).listen();
     // New versions and narrators, read from the CDN with no app update.

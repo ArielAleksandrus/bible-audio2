@@ -1,0 +1,48 @@
+# Android Auto e CarPlay — Bíblia Narrada
+
+Este documento descreve a integração nativa do **Bíblia Narrada** com **Android Auto** e **Apple CarPlay**, além da correção do bug do botão de pausa no Android Auto.
+
+## 1. Visão geral
+
+O catálogo exibido no carro é sincronizado automaticamente pelo serviço Angular `CarCatalogSyncService` (`src/app/services/car-catalog-sync.service.ts`) para o arquivo `car-catalog.json` no armazenamento privado do app (`Directory.Data` no Android e `Directory.LibraryNoCloud` no iOS).
+
+- Reflete o idioma, a versão, o narrador, o formato de áudio (`.mp3`/`.m4a`) e o último capítulo ouvido.
+- Se o app ainda não tiver gravado `car-catalog.json`, tanto Android Auto quanto CarPlay usam um catálogo embutido com todos os 66 livros (ARA em português).
+- A reprodução resolve **primeiro arquivos baixados offline** em `audios/` e faz fallback para a CDN R2.
+
+## 2. Android Auto
+
+- `android/app/src/main/res/xml/automotive_app_desc.xml`: declara suporte a mídia (`<uses name="media" />`).
+- `android/app/src/main/AndroidManifest.xml`: registra o `meta-data` `com.google.android.gms.car.application` e expõe `BibleCarMediaService` com os intent filters `androidx.media3.session.MediaLibraryService`, `android.media.browse.MediaBrowserService` e `android.intent.action.MEDIA_BUTTON`.
+- `BibleCarMediaService` + `BibleCarCatalog`: árvore de navegação com **Continuar**, **Baixados** (quando houver arquivos offline), **Salmos**, **Antigo Testamento** e **Novo Testamento**, além de busca por voz/texto (ex.: *"Salmos 23"*, *"João 3"*). Ao tocar um capítulo, o livro inteiro é enfileirado a partir daquele capítulo para avanço automático.
+
+### Correção do bug do botão de pausa no Android Auto
+
+- **Causa raiz**: o plugin `@dwbn/capacitor-plugin-playlist` (^8.4.3) usa `androidx.media3:media3-session:1.11.1`. Nessa versão do Media3, `MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)` concede apenas `DEFAULT_UNTRUSTED_PLAYER_COMMANDS` (somente leitura, **sem `COMMAND_PLAY_PAUSE`**) quando `controller.isTrusted()` é `false`. O `PlaylistMediaSessionCallback.onConnect` do plugin concedia comandos de reprodução apenas para `session.isMediaNotificationController(controller)` e delegava os demais controladores ao padrão. Assim, o Android Auto exibia o botão de pausa (a partir do estado publicado pela notificação), mas `MediaSessionLegacyStub.onPause()` descartava o comando silenciosamente.
+- **Correção**:
+  1. `scripts/patch-playlist-plugin.mjs` (executado automaticamente via `postinstall` no `npm ci`/`npm install`) ajusta `PlaylistMediaSessionCallback.kt` e `MediaService.kt` para conceder `COMMAND_PLAY_PAUSE` e os comandos de faixa também para `isAutoCompanionController`, `isAutomotiveController` e controladores legados (`LEGACY_CONTROLLER_VERSION`).
+  2. `BibleCarMediaService` concede explicitamente `DEFAULT_SESSION_AND_LIBRARY_COMMANDS` e `DEFAULT_PLAYER_COMMANDS` (incluindo `COMMAND_PLAY_PAUSE`) para controladores de Android Auto, Automotive, notificação e legados.
+
+## 3. Apple CarPlay
+
+### O que já está pronto no código/projeto iOS
+
+- `ios/App/App/Info.plist`: `UIApplicationSupportsMultipleScenes = true` e cena `CPTemplateApplicationSceneSessionRoleApplication` apontando para `CarPlaySceneDelegate`.
+- `ios/App/App/AppDelegate.swift`: roteia `connectingSceneSession.role == .carTemplateApplication` para `CarPlaySceneDelegate`.
+- `ios/App/App/CarPlaySceneDelegate.swift`: interface `CPTabBarTemplate` com abas **Início** (Continuar, Salmos, Baixados), **Antigo Testamento** e **Novo Testamento**, navegando até capítulos e abrindo `CPNowPlayingTemplate.shared`.
+- `ios/App/App/CarPlayBibleCatalog.swift` e `CarPlayPlaybackManager.swift`: catálogo offline-first e reprodução via `AVPlayer` + `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`.
+- `ios/App/App.xcodeproj/project.pbxproj`: novos arquivos Swift já incluídos no target `App`.
+
+### Etapas pendentes na conta Apple Developer (antes de publicar com CarPlay)
+
+O entitlement `com.apple.developer.carplay-audio` é restrito pela Apple e **não** foi ativado ainda em `ios/App/App/App.entitlements` para não quebrar a assinatura atual no Codemagic enquanto a Apple não aprova o pedido.
+
+1. **Solicitar o entitlement à Apple**: acesse https://developer.apple.com/contact/carplay/ com a conta de desenvolvedor dona do App ID `live.nlabs.bible` e peça **CarPlay Audio App** (`com.apple.developer.carplay-audio`).
+2. **Habilitar no App ID**: após a aprovação da Apple, abra *Certificates, Identifiers & Profiles → Identifiers → live.nlabs.bible*, aba *Additional Capabilities*, marque **CarPlay Audio App** e salve.
+3. **Regenerar Provisioning Profiles**: recrie o perfil de distribuição App Store (e o de desenvolvimento, se testar via Xcode) para `live.nlabs.bible` contendo o novo entitlement e atualize o perfil no Codemagic (*Team settings → Code signing identities*).
+4. **Ativar em `ios/App/App/App.entitlements`**: descomente as linhas já preparadas no arquivo:
+   ```xml
+   <key>com.apple.developer.carplay-audio</key>
+   <true/>
+   ```
+5. **Validar no Simulador e no carro**: teste no Xcode (*I/O → External Displays → CarPlay*) e em um veículo/multimídia com CarPlay antes de enviar à App Store.

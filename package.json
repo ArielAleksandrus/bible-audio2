@@ -7,7 +7,8 @@
     "build": "ng build",
     "build:web": "ng build && node scripts/ota-bundle.mjs",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "postinstall": "node scripts/patch-playlist-plugin.mjs"
   },
   "prettier": {
     "printWidth": 100,
