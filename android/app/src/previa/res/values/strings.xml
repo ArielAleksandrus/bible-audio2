@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Bíblia Narrada - teste</string>
+    <string name="title_activity_main">Bíblia Narrada - teste</string>
+    <string name="package_name">live.nlabs.biblia.teste</string>
+    <string name="custom_url_scheme">live.nlabs.biblia.teste</string>
+</resources>

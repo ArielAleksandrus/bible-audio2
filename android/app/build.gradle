@@ -43,6 +43,16 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+        // "Bíblia Narrada - teste" (a build type can't be called test*): installs beside the store app, to try a
+        // native change on a phone first. Same shrinking as release, signed
+        // with this machine's debug key. ./gradlew assemblePrevia
+        previa {
+            initWith release
+            applicationIdSuffix ".teste"
+            versionNameSuffix "-teste"
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
     }
 }
 
