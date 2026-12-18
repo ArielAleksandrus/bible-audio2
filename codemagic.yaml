@@ -72,9 +72,10 @@ workflows:
   # CarteiraPro's ios-loja). Registered in Codemagic, never in this repo:
   # - Team settings > Integrations > Developer Portal: the App Store Connect API
   #   key, named carteira_pro_asc (one key covers every app of the Apple team).
-  # - Code signing identities: the Apple Distribution certificate and the App
-  #   Store profile for live.nlabs.bible, created AFTER the App ID capabilities
-  #   (Sign in with Apple).
+  # - Code signing identities: the Apple Distribution certificate and an App
+  #   Store profile for live.nlabs.bible. That profile predates CarPlay; the
+  #   one that signs is downloaded below by name. When an App ID capability
+  #   changes, recreate it in the Apple portal with the same name.
   ios-loja:
     name: iOS - App Store (TestFlight)
     instance_type: mac_mini_m2
@@ -105,7 +106,12 @@ workflows:
           npm run build
           npx cap sync ios
       - name: Distribution profile
-        script: xcode-project use-profiles
+        script: |
+          set -euo pipefail
+          rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/"*.mobileprovision
+          app-store-connect profiles list --type IOS_APP_STORE --state ACTIVE \
+            --name "Biblia Narrada App Store CarPlay" --save
+          xcode-project use-profiles
       # Version from package.json; build number = latest in TestFlight for that
       # version + 1 (Apple rejects a repeated one). Without APP_STORE_APPLE_ID,
       # Codemagic's build number.
@@ -123,6 +129,14 @@ workflows:
           echo "iOS $VERSION ($BUILD)"
       - name: IPA
         script: xcode-project build-ipa --project ios/App/App.xcodeproj --scheme App
+      - name: CarPlay entitlement in the IPA
+        script: |
+          set -euo pipefail
+          rm -rf /tmp/ipa && mkdir /tmp/ipa
+          unzip -q build/ios/ipa/*.ipa -d /tmp/ipa
+          codesign -d --entitlements - --xml /tmp/ipa/Payload/*.app > /tmp/ipa/ent.plist
+          plutil -p /tmp/ipa/ent.plist
+          plutil -p /tmp/ipa/ent.plist | grep -q carplay-audio
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log

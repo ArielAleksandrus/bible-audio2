@@ -43,16 +43,9 @@ Limite conhecido: com o app fechado, o que é ouvido no carro não atualiza o **
 
 No CarPlay o app pode abrir sem a WebView, então ele tem um player próprio. Os dois se avisam por `NotificationCenter` (`live.nlabs.bible.carPlayWillPlay` e `live.nlabs.bible.appWillPlay`; a metade do plugin vem do script de patch): quando um começa, o outro para e solta os botões do carro e da tela bloqueada.
 
-### Etapas pendentes na conta Apple Developer (antes de publicar com CarPlay)
+### Permissão do CarPlay na Apple
 
-O entitlement `com.apple.developer.carplay-audio` é restrito pela Apple e **não** foi ativado ainda em `ios/App/App/App.entitlements` para não quebrar a assinatura atual no Codemagic enquanto a Apple não aprova o pedido.
-
-1. **Solicitar o entitlement à Apple** (pedido enviado em 18/12/2026, aguardando resposta): acesse https://developer.apple.com/contact/carplay/ com a conta de desenvolvedor dona do App ID `live.nlabs.bible` e peça **CarPlay Audio App** (`com.apple.developer.carplay-audio`).
-2. **Habilitar no App ID**: após a aprovação da Apple, abra *Certificates, Identifiers & Profiles → Identifiers → live.nlabs.bible*, aba *Additional Capabilities*, marque **CarPlay Audio App** e salve.
-3. **Regenerar Provisioning Profiles**: recrie o perfil de distribuição App Store (e o de desenvolvimento, se testar via Xcode) para `live.nlabs.bible` contendo o novo entitlement e atualize o perfil no Codemagic (*Team settings → Code signing identities*).
-4. **Ativar em `ios/App/App/App.entitlements`**: descomente as linhas já preparadas no arquivo:
-   ```xml
-   <key>com.apple.developer.carplay-audio</key>
-   <true/>
-   ```
-5. **Validar no Simulador e no carro**: teste no Xcode (*I/O → External Displays → CarPlay*) e em um veículo/multimídia com CarPlay antes de enviar à App Store.
+- Pedido aprovado e **CarPlay Audio App** marcado no App ID `live.nlabs.bible` em 18/12/2026; `com.apple.developer.carplay-audio` ligado em `ios/App/App/App.entitlements`.
+- Perfil de assinatura: **Biblia Narrada App Store CarPlay** (vence em 10/11/2027, com o certificado). O `ios-loja` baixa esse perfil da Apple pelo nome e falha se o IPA sair sem a permissão.
+- Mudar as permissões do App ID invalida o perfil: recrie com o mesmo nome e o mesmo certificado.
+- Falta testar num carro com CarPlay antes de enviar à App Store.

@@ -6,10 +6,7 @@
 	<array>
 		<string>Default</string>
 	</array>
-	<!-- After Apple approves the CarPlay Audio entitlement for live.nlabs.bible
-	     and the provisioning profile is regenerated, uncomment the two lines below:
 	<key>com.apple.developer.carplay-audio</key>
 	<true/>
-	-->
 </dict>
 </plist>
