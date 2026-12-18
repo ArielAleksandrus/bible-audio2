@@ -57,18 +57,21 @@ export interface NativeUpdater {
 }
 
 // The plugins are imported on demand so the browser build never loads them.
-const updaterPlugin = () => import('@capgo/capacitor-updater').then(m => m.CapacitorUpdater);
-const appPlugin = () => import('@capacitor/app').then(m => m.App);
+// These return the module, never the plugin itself: a Capacitor plugin is a
+// Proxy that answers to any name, `then` included, so a promise that resolves
+// to one waits forever (no update and no store notice up to 4.0.1).
+const updaterModule = () => import('@capgo/capacitor-updater');
+const appModule = () => import('@capacitor/app');
 
 export const NATIVE_UPDATER = new InjectionToken<NativeUpdater>('NATIVE_UPDATER', {
   providedIn: 'root',
   factory: () => ({
-    ready: async () => { await (await updaterPlugin()).notifyAppReady(); },
-    bundles: async () => (await (await updaterPlugin()).list()).bundles,
-    download: async (url, version, checksum) => (await updaterPlugin()).download({ url, version, checksum }),
-    next: async id => { await (await updaterPlugin()).next({ id }); },
-    onResume: fn => { void appPlugin().then(app => app.addListener('resume', fn)); },
-    shell: async () => ({ platform: nativePlatform(), version: (await (await appPlugin()).getInfo()).version }),
+    ready: async () => { await (await updaterModule()).CapacitorUpdater.notifyAppReady(); },
+    bundles: async () => (await (await updaterModule()).CapacitorUpdater.list()).bundles,
+    download: async (url, version, checksum) => (await updaterModule()).CapacitorUpdater.download({ url, version, checksum }),
+    next: async id => { await (await updaterModule()).CapacitorUpdater.next({ id }); },
+    onResume: fn => { void appModule().then(({ App }) => App.addListener('resume', fn)); },
+    shell: async () => ({ platform: nativePlatform(), version: (await (await appModule()).App.getInfo()).version }),
     // A link that is not the app's own leaves the WebView and opens in the system.
     openStore: url => { window.location.href = url; },
   }),
