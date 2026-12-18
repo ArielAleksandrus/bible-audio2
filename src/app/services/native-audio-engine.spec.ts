@@ -183,19 +183,98 @@ describe('NativeAudioEngine', () => {
     expect(call.item.assetUrl).toBe('file:///data/audios/j3.mp3');
   });
 
-  it('batches swaps on iOS until downloads go quiet', async () => {
-    engine = create('ios');
-    const { tracks } = await start();
-    vi.useFakeTimers();
-    local['j2'] = 'file:///data/audios/j2.mp3';
-    local['j3'] = 'file:///data/audios/j3.mp3';
-    downloaded.next(tracks[1]);
-    await vi.advanceTimersByTimeAsync(2000);
-    downloaded.next(tracks[2]);
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(plugin.Playlist.replaceItem).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(2500);
-    expect(plugin.Playlist.replaceItem.mock.calls.map(c => c[0].index)).toEqual([1, 2]);
+  describe('downloads finishing while on iOS', () => {
+    const status = (msgType: number, trackId: string, currentPosition: number) =>
+      plugin.emit({ msgType, trackId, value: { currentPosition, duration: 200 } });
+    const { RMXSTATUS_PLAYING: PLAYING, RMXSTATUS_PAUSE: PAUSE, RMXSTATUS_PLAYBACK_POSITION: POSITION,
+      RMXSTATUS_CANPLAY: CANPLAY, RMXSTATUS_TRACK_CHANGED: CHANGED } = RmxAudioStatusMessage;
+
+    async function listening() {
+      engine = create('ios');
+      const started = await start();
+      plugin.Playlist.setPlaylistItems.mockClear();
+      vi.useFakeTimers();
+      status(PLAYING, started.items[0].trackId, 0);
+      status(POSITION, started.items[0].trackId, 12);
+      return started;
+    }
+    function download(...tracks: Track[]) {
+      for (const t of tracks) {
+        local[t.id] = `file:///data/audios/${t.id}.mp3`;
+        downloaded.next(t);
+      }
+    }
+
+    it('rebuilds the queue once, when they go quiet, and goes on from the same point', async () => {
+      const { tracks, items } = await listening();
+      download(tracks[1]);
+      await vi.advanceTimersByTimeAsync(2000);
+      download(tracks[2]);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(plugin.Playlist.setPlaylistItems).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(10000);
+
+      expect(plugin.Playlist.replaceItem).not.toHaveBeenCalled();
+      expect(plugin.Playlist.setPlaylistItems).toHaveBeenCalledTimes(1);
+      const call = plugin.Playlist.setPlaylistItems.mock.calls[0][0];
+      expect(call.items.map((i: { assetUrl: string }) => i.assetUrl)).toEqual(
+        ['j1', 'j2', 'j3'].map(id => `file:///data/audios/${id}.mp3`));
+      expect(call.options).toEqual({ startPaused: false, retainPosition: true, playFromId: items[0].trackId });
+    });
+
+    it('does not show the chapter starting over, and seeks if the plugin lost the position', async () => {
+      const { tracks, items } = await listening();
+      download(tracks[1]);
+      await vi.advanceTimersByTimeAsync(5000);
+      const seen: number[] = [];
+      engine.timeUpdate$.subscribe(t => seen.push(t.currentTime));
+      status(PAUSE, items[0].trackId, 0);
+      plugin.emit({ msgType: CHANGED, trackId: items[0].trackId, value: { currentItem: items[0], hasNext: true } });
+      status(PLAYING, items[0].trackId, 0);
+      status(POSITION, items[0].trackId, 1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(plugin.Playlist.seekTo).toHaveBeenCalledWith({ position: 12 });
+
+      plugin.Playlist.seekTo.mockClear();
+      status(POSITION, items[0].trackId, 13);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(plugin.Playlist.seekTo).not.toHaveBeenCalled();
+      expect(engine.timeUpdate$.value.currentTime).toBe(13);
+      expect(seen.slice(0, 4).every(t => t === 12)).toBe(true);
+    });
+
+    it('leaves playback alone while the next chapter is not among them', async () => {
+      const { tracks, items } = await listening();
+      download(tracks[2]);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(plugin.Playlist.setPlaylistItems).not.toHaveBeenCalled();
+
+      plugin.emit({ msgType: CHANGED, trackId: items[1].trackId, value: { currentItem: items[1], hasNext: true } });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(plugin.Playlist.setPlaylistItems).toHaveBeenCalledTimes(1);
+    });
+
+    it('never starts a paused player; play() brings them in', async () => {
+      const { tracks, items } = await listening();
+      status(PAUSE, items[0].trackId, 12);
+      download(tracks[1], tracks[2]);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(plugin.Playlist.setPlaylistItems).not.toHaveBeenCalled();
+
+      engine.play();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(plugin.Playlist.setPlaylistItems).toHaveBeenCalledTimes(1);
+      expect(plugin.Playlist.play).not.toHaveBeenCalled();
+    });
+
+    it('keeps the speed when the player only starts once the chapter is ready', async () => {
+      const { items } = await listening();
+      engine.setPlaybackRate(1.5);
+      await vi.advanceTimersByTimeAsync(0);
+      status(CANPLAY, items[0].trackId, 12);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(plugin.Playlist.setPlaybackRate.mock.calls.map(c => c[0].rate)).toEqual([1.5, 1.5]);
+    });
   });
 
   it('never swaps the item that is currently playing', async () => {

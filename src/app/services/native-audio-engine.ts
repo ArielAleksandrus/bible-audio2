@@ -161,6 +161,8 @@ export class NativeAudioEngine implements AudioEngine {
     this.updateNavFlags();
     this.currentTrack$.next(tracks[startIndex] ?? null);
     this.timeUpdate$.next({ currentTime: 0, duration: 0 });
+    this.resumeAt = null;
+    this.pendingLocal.clear(); // the queue built below already has what is downloaded
 
     const items = await Promise.all(tracks.map((t, i) => this.toNativeItem(t, i, gen)));
     if (gen !== this.generation) return;
@@ -187,6 +189,8 @@ export class NativeAudioEngine implements AudioEngine {
   play(): void {
     void this.ready.then(async () => {
       await this.restartPositionTicker();
+      // iOS: already silent, so the moment to bring in what was downloaded.
+      if (this.platform === 'ios' && !this.isPlaying$.value && await this.rebuildWithLocalFiles().catch(() => false)) return;
       await this.Playlist.play();
     });
   }
@@ -206,6 +210,8 @@ export class NativeAudioEngine implements AudioEngine {
     this.changingQueue++;
     this.playlist = [];
     this.index = 0;
+    this.resumeAt = null;
+    this.pendingLocal.clear();
     this.updateNavFlags();
     this.isPlaying$.next(false);
     void this.ready.then(async () => {
@@ -215,6 +221,7 @@ export class NativeAudioEngine implements AudioEngine {
   }
 
   seekTo(seconds: number): void {
+    this.resumeAt = null;
     this.timeUpdate$.next({ currentTime: Math.floor(seconds), duration: this.timeUpdate$.value.duration });
     void this.ready.then(() => this.Playlist.seekTo({ position: seconds }));
   }
@@ -311,11 +318,17 @@ export class NativeAudioEngine implements AudioEngine {
         const data = status.value as OnStatusTrackChangedData;
         const idx = this.indexFromTrackId(data?.currentItem?.trackId ?? status.trackId);
         if (idx == null) return;
+        // The same chapter, put back by rebuildWithLocalFiles(): nothing changed for the listener.
+        const putBack = this.resumeAt?.index === idx;
         this.index = idx;
         this.hasNextFlag = !!data.hasNext;
         this.hasPreviousFlag = !!data.hasPrevious;
-        this.currentTrack$.next(this.playlist[idx] ?? null);
-        this.timeUpdate$.next({ currentTime: 0, duration: 0 });
+        if (!putBack) {
+          this.resumeAt = null;
+          this.currentTrack$.next(this.playlist[idx] ?? null);
+          this.timeUpdate$.next({ currentTime: 0, duration: 0 });
+          this.scheduleRebuild();
+        }
         if (this.isPlaying$.value) this.restoreRate();
         return;
       }
@@ -326,7 +339,10 @@ export class NativeAudioEngine implements AudioEngine {
         const started = !this.isPlaying$.value;
         this.isPlaying$.next(true);
         this.updateTime(status.value as OnStatusCallbackUpdateData);
-        if (started) this.restoreRate();
+        if (started) {
+          this.restoreRate();
+          this.scheduleRebuild();
+        }
         return;
       }
 
@@ -341,7 +357,13 @@ export class NativeAudioEngine implements AudioEngine {
       case RmxAudioStatusMessage.RMXSTATUS_CANPLAY:
       case RmxAudioStatusMessage.RMXSTATUS_LOADED: {
         const data = status.value as OnStatusCallbackUpdateData;
+        // iOS: a queue waiting for its chapter to load calls play() once it is
+        // ready, and that puts the speed back to 1.
+        if (status.msgType === RmxAudioStatusMessage.RMXSTATUS_CANPLAY && this.platform === 'ios' && this.isPlaying$.value) {
+          this.restoreRate();
+        }
         if (this.indexFromTrackId(status.trackId) !== this.index) return;
+        if (status.msgType === RmxAudioStatusMessage.RMXSTATUS_PLAYBACK_POSITION) this.checkResumed(data);
         this.updateTime(data);
         if (data?.status === 'playing' && !this.isPlaying$.value) {
           this.isPlaying$.next(true);
@@ -377,7 +399,7 @@ export class NativeAudioEngine implements AudioEngine {
 
   private updateTime(data: OnStatusCallbackUpdateData | undefined): void {
     if (!data) return;
-    const currentTime = Math.floor(data.currentPosition || 0);
+    const currentTime = Math.max(Math.floor(data.currentPosition || 0), this.resumeAt?.seconds ?? 0);
     const duration = Math.floor(data.duration || 0) || this.timeUpdate$.value.duration;
     this.timeUpdate$.next({ currentTime, duration });
   }
@@ -430,27 +452,76 @@ export class NativeAudioEngine implements AudioEngine {
   /**
    * Android (Media3) swaps a queued, non-current item in place without
    * touching the one that's playing, so it's done per chapter right away.
-   * iOS's AVQueuePlayer has no in-place swap — the plugin rebuilds the whole
-   * queue and seeks back, which can be a short audible hiccup — so there the
-   * swaps are batched until downloads have been quiet for a few seconds (bulk
-   * downloads finish far faster than a chapter plays, so this is usually one
-   * rebuild early in the first chapter).
+   *
+   * iOS's plugin has no in-place swap: every replaceItem() rebuilds the whole
+   * queue, and several in a row lose the position and leave the player paused.
+   * So there the queue is rebuilt once, with every downloaded chapter, and
+   * only when it is needed: on play(), or while playing if the next chapter
+   * would still come from the network, once downloads go quiet.
    */
   private pendingLocal = new Set<string>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  /** iOS, queue just rebuilt: where the current chapter must go on from. */
+  private resumeAt: { index: number; seconds: number } | null = null;
 
   private useLocalFileFor(track: Track): void {
     if (!this.playlist.some(t => t.id === track.id)) return;
     this.pendingLocal.add(track.id);
-    if (this.platform === 'android') {
-      void this.flushLocalSwaps();
-      return;
-    }
+    if (this.platform === 'android') void this.flushLocalSwaps();
+    else this.scheduleRebuild();
+  }
+
+  private nextIsPending(): boolean {
+    const next = this.playlist[this.index + 1];
+    return !!next && this.pendingLocal.has(next.id);
+  }
+
+  private scheduleRebuild(): void {
+    if (this.platform === 'android' || !this.nextIsPending()) return;
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
-      void this.flushLocalSwaps();
+      // Paused: play() does it.
+      if (!this.isPlaying$.value || !this.nextIsPending()) return;
+      this.rebuildWithLocalFiles(true).catch(err =>
+        console.warn('NativeAudioEngine: could not bring in the local files', err));
     }, 4000);
+  }
+
+  /**
+   * iOS: hands the queue over again, in one call, with the chapters downloaded
+   * since, and goes on playing from the same point. Returns whether it did.
+   */
+  private async rebuildWithLocalFiles(onlyWhilePlaying = false): Promise<boolean> {
+    if (this.changingQueue || !this.playlist.some(t => this.pendingLocal.has(t.id))) return false;
+    const gen = this.generation;
+    const ids = [...this.pendingLocal];
+    const items = await Promise.all(this.playlist.map((t, i) => this.toNativeItem(t, i, gen)));
+    if (gen !== this.generation || (onlyWhilePlaying && !this.isPlaying$.value)) return false;
+
+    for (const id of ids) this.pendingLocal.delete(id);
+    this.resumeAt = { index: this.index, seconds: this.timeUpdate$.value.currentTime };
+    this.changingQueue++;
+    try {
+      await this.Playlist.setPlaylistItems({
+        items,
+        options: { startPaused: false, retainPosition: true, playFromId: items[this.index].trackId },
+      });
+    } catch (err) {
+      this.resumeAt = null;
+      throw err;
+    } finally {
+      this.changingQueue--;
+    }
+    return true;
+  }
+
+  /** The first position after a rebuild: if the plugin dropped the seek, do it here. */
+  private checkResumed(data: OnStatusCallbackUpdateData | undefined): void {
+    const at = this.resumeAt;
+    if (!at || !data) return;
+    this.resumeAt = null;
+    if ((data.currentPosition || 0) < at.seconds - 2) this.seekTo(at.seconds);
   }
 
   private async flushLocalSwaps(): Promise<void> {
