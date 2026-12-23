@@ -4,6 +4,7 @@ import { dbPromise } from '../storage/my-db';
 import { Plan } from '../models/plan';
 import { progressScore } from '../utils/plan-merge';
 import { HttpClient } from '@angular/common/http';
+import { SamplePlan } from '../data/my-plans';
 
 export interface SaveOptions {
   /** Days the user reset: their chapters may go back to unheard. */
@@ -42,6 +43,23 @@ export class PlanService {
       }
     }
     return res;
+  }
+
+  private catalog?: Promise<Plan[]>;
+  /** Every plan the app offers, with nothing heard. Copies: the caller may change them. */
+  async catalogPlans(): Promise<Plan[]> {
+    this.catalog ??= this.fetchPlans();
+    const plans = await this.catalog;
+    if (plans.length < AVAILABLE_PLANS.length) this.catalog = undefined; // one failed: try again next time
+    return [...plans, SamplePlan as Plan].map(plan => ({
+      id: plan.id, title: plan.title, author: plan.author, description: plan.description, days: plan.days,
+      goals: plan.goals.map(goal => ({
+        ...(goal.title ? { title: goal.title } : {}),
+        day: goal.day,
+        completed: false,
+        portions: goal.portions.map(p => ({ bookIdx: p.bookIdx, chapter: p.chapter, completed: false })),
+      })),
+    }));
   }
 
   stoppedAt(plan: Plan): {day: number, portionIdx: number} {

@@ -9,6 +9,16 @@ import { PlanCelebrationService } from './plan-celebration.service';
 import { Plan } from '../models/plan';
 import { Track } from '../models/track';
 
+/** A plan's chapter heard to its end in the car, written by the native side (the app may be closed). */
+export interface CarHeardChapter {
+  planId: string;
+  day: number;
+  bookIdx: number;
+  chapter: number;
+  /** ms since epoch. */
+  at: number;
+}
+
 /**
  * Marks a plan's chapter as heard when it plays to its end, wherever the
  * user is in the app: the Plans page doesn't need to be open, nor the plan
@@ -46,6 +56,33 @@ export class PlanProgressService {
     const plan = await this.planServ.get(track.planId);
     if (!plan || (plan.status !== 'started' && plan.status !== 'late')) return;
     if (!this.markChapter(plan, track.bookIdx, track.chapter, track.planDay)) return;
+    await this.saveProgress(plan);
+  }
+
+  /** Marks what was heard in the car, starting the plan when it wasn't under way. */
+  heardInCar(heard: CarHeardChapter): Promise<void> {
+    return (this.queue = this.queue.then(() => this.markHeardInCar(heard)).catch(err =>
+      console.error('PlanProgressService: could not mark the chapter heard in the car', err)));
+  }
+
+  private async markHeardInCar({ planId, day, bookIdx, chapter, at }: CarHeardChapter): Promise<void> {
+    let plan = await this.planServ.get(planId);
+    if (plan?.status === 'started' || plan?.status === 'late') {
+      // Heard before the plan was started over: belongs to the earlier run.
+      if (plan.startedAt && at < Date.parse(plan.startedAt)) return;
+    } else {
+      // The very chapter that finished the plan, already marked by chapterHeard().
+      if (plan?.status === 'completed' && at <= (plan.updatedAt ?? 0) + 60_000) return;
+      plan = (await this.planServ.catalogPlans()).find(p => p.id === planId);
+      if (!plan) return;
+      plan.status = 'started';
+      plan.startedAt = new Date(at).toISOString();
+      await this.planServ.save(plan, { restart: true });
+      this.analytics.planStarted(plan.id);
+      this.planStats.countStart(plan.id);
+    }
+    if (!this.markChapter(plan, bookIdx, chapter, day)) return;
+    plan.lastUsedAt = Math.max(plan.lastUsedAt ?? 0, at);
     await this.saveProgress(plan);
   }
 

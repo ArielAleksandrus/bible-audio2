@@ -3,7 +3,29 @@ import type { Bible } from '@arielaleksandrus/bible-picker';
 
 import { UI_LANGUAGES } from '../data/bible-catalog';
 import { carLabels } from '../data/car-labels';
-import { buildCarCatalogSnapshot } from './car-catalog-sync.service';
+import { buildCarCatalogSnapshot, buildCarPlans } from './car-catalog-sync.service';
+
+describe('buildCarPlans', () => {
+  const plan = (id: string, extra: object = {}) => ({
+    id, title: id, days: 1, goals: [{ day: 1, portions: [{ bookIdx: 0, chapter: 1, completed: true }, { bookIdx: 18, chapter: 23 }] }],
+    ...extra,
+  });
+
+  it('puts the plans under way first, the last used on top, without repeating them', () => {
+    const saved = [
+      plan('old', { status: 'started', lastUsedAt: 1 }),
+      plan('recent', { status: 'late', lastUsedAt: 2 }),
+      plan('finished', { status: 'completed' }),
+    ];
+    const plans = buildCarPlans(saved, [plan('old'), plan('finished'), plan('new')], p => p.title.toUpperCase());
+    expect(plans.map(p => p.id)).toEqual(['recent', 'old', 'finished', 'new']);
+    expect(plans.map(p => p.started)).toEqual([true, true, false, false]);
+    expect(plans[0].title).toBe('RECENT');
+    expect(plans[0].days).toEqual([{ day: 1, portions: [[0, 1, 1], [18, 23, 0]] }]);
+    // Offered again from the start.
+    expect(plans[2].days[0].portions[0]).toEqual([0, 1, 0]);
+  });
+});
 
 describe('buildCarCatalogSnapshot', () => {
   const sampleBible: Bible = {

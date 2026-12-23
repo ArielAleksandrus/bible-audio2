@@ -40,9 +40,10 @@ describe('PlanProgressService', () => {
           get: vi.fn(async (id: string) => structuredClone(stored[id])),
           save: vi.fn(async (p: Plan) => { stored[p.id] = structuredClone(p); }),
           stoppedAt: new PlanService(null as never).stoppedAt,
+          catalogPlans: vi.fn(async () => [{ ...plan(), status: undefined }]),
           incrementCompletionCount: vi.fn(async () => 1),
         } },
-        { provide: PlanStatsService, useValue: { countComplete: vi.fn() } },
+        { provide: PlanStatsService, useValue: { countComplete: vi.fn(), countStart: vi.fn() } },
         { provide: PlanCelebrationService, useValue: { show: vi.fn(async () => {}) } },
       ],
     });
@@ -55,6 +56,34 @@ describe('PlanProgressService', () => {
     expect(stored['annual'].goals[0].portions[0].completed).toBe(true);
     expect(stored['annual'].goals[0].completed).toBe(false);
     expect(stored['annual'].stoppedAt).toEqual({ day: 1, portionIdx: 1 });
+  });
+
+  describe('heard in the car', () => {
+    const heard = (chapter: number, at: number, day = 1) => ({ planId: 'annual', day, bookIdx: MK, chapter, at });
+
+    it('marks the chapter, but not for a run started later', async () => {
+      stored['annual'].startedAt = new Date(5000).toISOString();
+      await service.heardInCar(heard(6, 4000));
+      expect(stored['annual'].goals[0].portions[0].completed).toBeFalsy();
+      await service.heardInCar(heard(6, 6000));
+      expect(stored['annual'].goals[0].portions[0].completed).toBe(true);
+    });
+
+    it('starts a plan that was not under way', async () => {
+      delete stored['annual'];
+      await service.heardInCar(heard(6, 4000));
+      await service.heardInCar(heard(7, 5000));
+      expect(stored['annual'].status).toBe('started');
+      expect(stored['annual'].goals[0].completed).toBe(true);
+    });
+
+    it('does not start over a plan its last chapter just finished', async () => {
+      const done = { ...plan(), status: 'completed' as const, updatedAt: 10_000 };
+      for (const goal of done.goals) for (const p of goal.portions) (p as { completed?: boolean }).completed = true;
+      stored['annual'] = done;
+      await service.heardInCar(heard(8, 9_900, 2));
+      expect(stored['annual'].status).toBe('completed');
+    });
   });
 
   it('keeps both chapters when two end close together', async () => {

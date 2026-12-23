@@ -186,4 +186,18 @@ describe('newer', () => {
     expect(newer('2.0.0', '2.0.0')).toBe(false);
     expect(newer('1.9.9', '2.0.0')).toBe(false);
   });
+
+  // A Capacitor plugin handed over by a promise never arrives (its Proxy
+  // answers to `then`): no update reached any store app up to 4.0.1. Runs on
+  // the real plugins, which the tests above replace.
+  it('reaches the real plugins', async () => {
+    TestBed.configureTestingModule({});
+    const real = TestBed.inject(NATIVE_UPDATER);
+    const settles = (p: Promise<unknown>) => Promise.race([
+      p.then(() => 'settled', () => 'settled'),
+      new Promise(resolve => setTimeout(() => resolve('hangs'), 2000)),
+    ]);
+    expect(await settles(real.bundles())).toBe('settled');
+    expect(await settles(real.shell())).toBe('settled');
+  });
 });

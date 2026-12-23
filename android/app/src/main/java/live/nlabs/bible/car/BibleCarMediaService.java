@@ -63,6 +63,8 @@ public class BibleCarMediaService extends MediaLibraryService {
     public static final String SESSION_ID = "live.nlabs.bible.car";
     /** Queue ids the app recognises as a queue made in the car: car:{bookIdx}:{chapter}. */
     static final String CAR_TRACK_PREFIX = "car:";
+    /** The same for a reading plan: carplan:{startDay}:{day}:{portion}:{planId}. */
+    static final String CAR_PLAN_TRACK_PREFIX = "carplan:";
 
     private static final String TAG = "BibleCarMediaService";
     private static final String START_CHANNEL_ID = "car_start";
@@ -75,6 +77,26 @@ public class BibleCarMediaService extends MediaLibraryService {
     private ExoPlayer idlePlayer;
     private PlaylistManager playlistManager;
     private final Runnable playerObserver = this::followAppPlayer;
+    /** The player whose chapters' ends are being followed, for the reading plans. */
+    @Nullable
+    private Player heardFrom;
+    private final Player.Listener heardListener = new Player.Listener() {
+        @Override
+        public void onPositionDiscontinuity(
+                @NonNull Player.PositionInfo oldPosition,
+                @NonNull Player.PositionInfo newPosition,
+                int reason
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) heardToTheEnd(oldPosition.mediaItem);
+        }
+
+        @Override
+        public void onPlaybackStateChanged(int playbackState) {
+            if (playbackState == Player.STATE_ENDED && heardFrom != null) {
+                heardToTheEnd(heardFrom.getCurrentMediaItem());
+            }
+        }
+    };
 
     @Override
     public void onCreate() {
@@ -90,6 +112,7 @@ public class BibleCarMediaService extends MediaLibraryService {
             builder.setSessionActivity(sessionActivity);
         }
         mediaLibrarySession = builder.build();
+        followChapterEnds(currentPlayer());
         playlistManager.setPlayerObserver(playerObserver);
     }
 
@@ -152,6 +175,7 @@ public class BibleCarMediaService extends MediaLibraryService {
         if (playlistManager.getPlayerObserver() == playerObserver) {
             playlistManager.setPlayerObserver(null);
         }
+        followChapterEnds(null);
         if (mediaLibrarySession != null) {
             mediaLibrarySession.release();
             mediaLibrarySession = null;
@@ -177,6 +201,26 @@ public class BibleCarMediaService extends MediaLibraryService {
         Player current = session.getPlayer();
         if (current instanceof CarPlayer && ((CarPlayer) current).getWrappedPlayer() == next) return;
         session.setPlayer(new CarPlayer(next));
+        followChapterEnds(next);
+    }
+
+    private void followChapterEnds(@Nullable Player player) {
+        if (heardFrom != null) heardFrom.removeListener(heardListener);
+        heardFrom = player;
+        if (player != null) player.addListener(heardListener);
+    }
+
+    /** A plan's chapter chosen in the car counts in the plan, even with the app closed. */
+    private void heardToTheEnd(@Nullable MediaItem item) {
+        if (item == null || !item.mediaId.startsWith(CAR_PLAN_TRACK_PREFIX)) return;
+        String planId = currentCatalog().writeHeard(
+                item.mediaId.substring(CAR_PLAN_TRACK_PREFIX.length()), System.currentTimeMillis());
+        MediaLibrarySession session = mediaLibrarySession;
+        if (planId == null || session == null) return;
+        BibleCarCatalog updated = currentCatalog();
+        for (String parent : new String[]{BibleCarCatalog.PLANS_ID, BibleCarCatalog.PLAN_PREFIX + planId}) {
+            session.notifyChildrenChanged(parent, updated.getChildren(parent).size(), null);
+        }
     }
 
     @Nullable
@@ -299,13 +343,18 @@ public class BibleCarMediaService extends MediaLibraryService {
 
     @Nullable
     private AudioTrack toAudioTrack(MediaItem item) {
-        if (item.localConfiguration == null || !item.mediaId.startsWith(BibleCarCatalog.CHAPTER_PREFIX)) {
+        if (item.localConfiguration == null) return null;
+        String trackId;
+        if (item.mediaId.startsWith(BibleCarCatalog.CHAPTER_PREFIX)) {
+            trackId = CAR_TRACK_PREFIX + item.mediaId.substring(BibleCarCatalog.CHAPTER_PREFIX.length());
+        } else if (item.mediaId.startsWith(BibleCarCatalog.PLAN_ITEM_PREFIX)) {
+            trackId = CAR_PLAN_TRACK_PREFIX + item.mediaId.substring(BibleCarCatalog.PLAN_ITEM_PREFIX.length());
+        } else {
             return null;
         }
         try {
             JSONObject config = new JSONObject()
-                    .put("trackId", CAR_TRACK_PREFIX
-                            + item.mediaId.substring(BibleCarCatalog.CHAPTER_PREFIX.length()))
+                    .put("trackId", trackId)
                     .put("assetUrl", item.localConfiguration.uri.toString())
                     .put("isStream", false)
                     .put("title", String.valueOf(item.mediaMetadata.title))

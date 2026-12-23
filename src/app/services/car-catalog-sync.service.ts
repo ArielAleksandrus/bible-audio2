@@ -1,4 +1,6 @@
 import { Injectable, inject } from '@angular/core';
+import { TranslateService } from '@ngx-translate/core';
+import { debounceTime, merge } from 'rxjs';
 import type { Bible } from '@arielaleksandrus/bible-picker';
 
 import { AudioService } from './audio.service';
@@ -8,6 +10,8 @@ import {
   BibleService,
   trackId,
 } from './bible.service';
+import { PlanProgressService, type CarHeardChapter } from './plan-progress.service';
+import { PlanService } from './plan.service';
 import { PreferencesService } from './preferences.service';
 import {
   AUDIO_FORMATS,
@@ -19,10 +23,17 @@ import {
 } from '../data/bible-catalog';
 import { CarLabels, carLabels } from '../data/car-labels';
 import { bookDisplayName } from '../utils/bible-text.util';
+import { planText } from '../utils/plan-text';
 import { isNativeApp, nativePlatform } from '../utils/platform.util';
+import type { Plan } from '../models/plan';
+import type { CarQueue } from './audio-engine';
 import type { Track } from '../models/track';
 
 export const CAR_CATALOG_FILE = 'car-catalog.json';
+/** One file per plan chapter heard in the car; the app marks it in the plan and deletes the file. */
+export const CAR_HEARD_DIR = 'car-heard';
+/** Days queued after the chosen one, as on the Plans page (same number in BibleCarCatalog.java and CarPlayBibleCatalog.swift). */
+const PLAN_QUEUE_DAYS = 7;
 /** The last chapter heard, so "Continue" is still in the car after the app is reopened. */
 const LAST_PLAYED_KEY = 'carLastPlayed';
 
@@ -42,6 +53,14 @@ export interface CarLastPlayed {
   trackId: string;
 }
 
+export interface CarPlan {
+  id: string;
+  title: string;
+  started: boolean;
+  /** portions: [book, chapter, heard (1) or not (0)]. */
+  days: { day: number; portions: [number, number, 0 | 1][] }[];
+}
+
 export interface CarCatalogSnapshot {
   schemaVersion: 1;
   lang: string;
@@ -53,7 +72,28 @@ export interface CarCatalogSnapshot {
   cdnBase: string;
   lastPlayed?: CarLastPlayed;
   labels: CarLabels;
+  /** In the order shown: the ones under way first. */
+  plans: CarPlan[];
   books: CarBookEntry[];
+}
+
+/** The plans under way, most recently used first, then the others the app offers. */
+export function buildCarPlans(saved: Plan[], catalog: Plan[], title: (plan: Plan) => string): CarPlan[] {
+  const lastUse = (p: Plan) => p.lastUsedAt ?? p.updatedAt ?? (p.startedAt ? Date.parse(p.startedAt) || 0 : 0);
+  const started = saved
+    .filter(p => p.status === 'started' || p.status === 'late')
+    .sort((a, b) => lastUse(b) - lastUse(a));
+  const others = catalog.filter(p => !started.some(s => s.id === p.id));
+  return [...started, ...others].map((plan, i) => ({
+    id: plan.id,
+    title: title(plan),
+    started: i < started.length,
+    days: plan.goals.map(goal => ({
+      day: goal.day,
+      portions: goal.portions.map((p): [number, number, 0 | 1] =>
+        [p.bookIdx, p.chapter, i < started.length && p.completed ? 1 : 0]),
+    })),
+  }));
 }
 
 /**
@@ -64,6 +104,7 @@ export function buildCarCatalogSnapshot(
   bible: Bible,
   narrator: string | undefined,
   lastPlayed?: CarLastPlayed,
+  plans: CarPlan[] = [],
 ): CarCatalogSnapshot {
   const lang = baseLang(bible.language);
   const version = bible.version;
@@ -109,6 +150,7 @@ export function buildCarCatalogSnapshot(
     cdnBase: `${BIBLE_CDN_URL}/audios/${lang}/${version.toUpperCase()}/${ownFolder}`,
     ...(last ? { lastPlayed: last } : {}),
     labels: carLabels(lang),
+    plans,
     books,
   };
 }
@@ -125,6 +167,9 @@ export class CarCatalogSyncService {
   private readonly bibleService = inject(BibleService);
   private readonly prefs = inject(PreferencesService);
   private readonly audio = inject(AudioService);
+  private readonly planServ = inject(PlanService);
+  private readonly planProgress = inject(PlanProgressService);
+  private readonly translate = inject(TranslateService);
 
   private currentBible: Bible | null = null;
   private lastPlayed: CarLastPlayed | undefined = savedLastPlayed();
@@ -134,9 +179,18 @@ export class CarCatalogSyncService {
   constructor() {
     if (!isNativeApp()) return;
 
-    this.audio.connectCar(async bookIdx => {
-      const book = this.currentBible?.books[bookIdx];
-      return this.currentBible && book ? this.bibleService.genTracks(this.currentBible, book.abbrev) : undefined;
+    this.audio.connectCar(queue => this.tracksOf(queue));
+
+    merge(this.planServ.planSaved$, this.planServ.planDeleted$, this.translate.onLangChange)
+      .pipe(debounceTime(300))
+      .subscribe(() => void this.persist());
+
+    // Chapters of a plan heard in the car: when the app opens or comes back,
+    // and, with it open, soon after each one ends.
+    void this.collectHeard();
+    void import('@capacitor/app').then(({ App }) => App.addListener('resume', () => void this.collectHeard()));
+    this.audio.trackEnded$.subscribe(track => {
+      if (track?.planId) setTimeout(() => void this.collectHeard(), 1000);
     });
 
     void this.loadInitialBible();
@@ -162,6 +216,60 @@ export class CarCatalogSyncService {
       }
       void this.persist();
     });
+  }
+
+  private async tracksOf(queue: CarQueue): Promise<Track[] | undefined> {
+    const bible = this.currentBible;
+    if (!bible) return undefined;
+    if ('bookIdx' in queue) {
+      const book = bible.books[queue.bookIdx];
+      return book ? this.bibleService.genTracks(bible, book.abbrev) : undefined;
+    }
+    const plan = await this.planServ.get(queue.planId)
+      ?? (await this.planServ.catalogPlans()).find(p => p.id === queue.planId);
+    if (!plan) return undefined;
+    const from = plan.goals.findIndex(goal => goal.day === queue.startDay);
+    if (from < 0) return undefined;
+    const days = plan.goals.slice(from, from + 1 + PLAN_QUEUE_DAYS);
+    return (await Promise.all(days.map(goal => this.bibleService.genDailyPlanTracks(bible, plan, goal.day)))).flat();
+  }
+
+  private collecting = false;
+  private async collectHeard(): Promise<void> {
+    if (this.collecting) return;
+    this.collecting = true;
+    try {
+      const { Filesystem, Encoding } = await import('@capacitor/filesystem');
+      const directory = await this.directory();
+      // No folder: nothing was ever heard in a plan in the car.
+      const { files } = await Filesystem.readdir({ path: CAR_HEARD_DIR, directory }).catch(() => ({ files: [] }));
+      const names = files.map(f => f.name).filter(name => name.endsWith('.json')).sort();
+      if (!names.length) return;
+      for (const name of names) {
+        try {
+          const { data } = await Filesystem.readFile({
+            path: `${CAR_HEARD_DIR}/${name}`, directory, encoding: Encoding.UTF8,
+          });
+          await this.planProgress.heardInCar(JSON.parse(String(data)) as CarHeardChapter);
+        } catch (err) {
+          console.warn('CarCatalogSyncService: unreadable chapter heard in the car', name, err);
+        }
+      }
+      // The car adds these files to the catalog's marks: they only go once the catalog has them.
+      await this.persist();
+      for (const name of names) {
+        await Filesystem.deleteFile({ path: `${CAR_HEARD_DIR}/${name}`, directory }).catch(() => undefined);
+      }
+    } catch (err) {
+      console.warn('CarCatalogSyncService: could not read what was heard in the car', err);
+    } finally {
+      this.collecting = false;
+    }
+  }
+
+  private async directory() {
+    const { Directory } = await import('@capacitor/filesystem');
+    return nativePlatform() === 'ios' ? Directory.LibraryNoCloud : Directory.Data;
   }
 
   private async loadInitialBible(): Promise<void> {
@@ -207,9 +315,11 @@ export class CarCatalogSyncService {
     if (!bible) return;
     try {
       const narrator = this.bibleService.narratorOf(bible);
-      const snapshot = buildCarCatalogSnapshot(bible, narrator, this.lastPlayed);
-      const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
-      const directory = nativePlatform() === 'ios' ? Directory.LibraryNoCloud : Directory.Data;
+      const plans = buildCarPlans(await this.planServ.getAll(), await this.planServ.catalogPlans(),
+        plan => planText(this.translate, plan, 'title'));
+      const snapshot = buildCarCatalogSnapshot(bible, narrator, this.lastPlayed, plans);
+      const { Filesystem, Encoding } = await import('@capacitor/filesystem');
+      const directory = await this.directory();
       await Filesystem.writeFile({
         path: CAR_CATALOG_FILE,
         data: JSON.stringify(snapshot),

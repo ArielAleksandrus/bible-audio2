@@ -20,6 +20,43 @@ struct CarPlayBibleCatalog: Sendable {
         let trackId: String
     }
 
+    struct Portion: Sendable {
+        let bookIdx: Int
+        let chapter: Int
+        let heard: Bool
+    }
+
+    struct PlanDay: Sendable {
+        let day: Int
+        let portions: [Portion]
+
+        var isHeard: Bool { portions.allSatisfy { $0.heard } }
+    }
+
+    struct ReadingPlan: Sendable {
+        let id: String
+        let title: String
+        let started: Bool
+        let days: [PlanDay]
+
+        /// Where the listener is: the first day with something left to hear; nil when all was heard.
+        var currentDay: PlanDay? { days.first { !$0.isHeard } }
+    }
+
+    /// The plan and day a queued chapter belongs to.
+    struct PlanRef: Sendable {
+        let planId: String
+        let title: String
+        let day: Int
+        let portion: Int
+    }
+
+    struct QueueItem: Sendable {
+        let book: Book
+        let chapter: Int
+        let plan: PlanRef?
+    }
+
     /// The car screen's own texts, in the language of the Bible in use (src/app/data/car-labels.ts).
     struct Labels: Sendable {
         let resume: String
@@ -34,6 +71,10 @@ struct CarPlayBibleCatalog: Sendable {
         let newShort: String
         let oneChapter: String
         let chapters: String
+        let plans: String
+        let day: String
+        let dayOf: String
+        let days: String
 
         /// `raw` is the catalog's `labels`; whatever it lacks stays in Portuguese.
         init(_ raw: [String: String] = [:]) {
@@ -49,6 +90,23 @@ struct CarPlayBibleCatalog: Sendable {
             newShort = raw["newShort"] ?? "Novo"
             oneChapter = raw["oneChapter"] ?? "1 capítulo"
             chapters = raw["chapters"] ?? "{n} capítulos"
+            plans = raw["plans"] ?? "Planos"
+            day = raw["day"] ?? "Dia {n}"
+            dayOf = raw["dayOf"] ?? "Dia {n} de {t}"
+            days = raw["days"] ?? "{n} dias"
+        }
+
+        func dayName(_ n: Int) -> String {
+            day.replacingOccurrences(of: "{n}", with: String(n))
+        }
+
+        func dayOfTotal(_ n: Int, _ total: Int) -> String {
+            dayOf.replacingOccurrences(of: "{n}", with: String(n))
+                .replacingOccurrences(of: "{t}", with: String(total))
+        }
+
+        func dayCount(_ n: Int) -> String {
+            days.replacingOccurrences(of: "{n}", with: String(n))
         }
 
         func chapterCount(_ n: Int) -> String {
@@ -59,6 +117,10 @@ struct CarPlayBibleCatalog: Sendable {
     static let artistName = "Bíblia Narrada"
     static let catalogFileName = "car-catalog.json"
     static let audioDirName = "audios"
+    /// Plan chapters heard in the car, one file each, until the app marks them in the plan.
+    static let heardDirName = "car-heard"
+    /// Days queued after the chosen one (PLAN_QUEUE_DAYS in car-catalog-sync.service.ts).
+    static let planQueueDays = 7
     static let defaultCdnBase = "https://pub-7db5ca77d7e14ca79a36013b9fc40870.r2.dev/audios/pt/OTB/"
 
     let baseDir: URL?
@@ -71,6 +133,7 @@ struct CarPlayBibleCatalog: Sendable {
     let lastPlayed: LastPlayed?
     let books: [Book]
     let labels: Labels
+    let plans: [ReadingPlan]
 
     var oldTestamentBooks: [Book] { books.filter { $0.isOldTestament } }
     var newTestamentBooks: [Book] { books.filter { !$0.isOldTestament } }
@@ -125,6 +188,17 @@ struct CarPlayBibleCatalog: Sendable {
             let lastPlayed: RawLastPlayed?
             let books: [RawBook]?
             let labels: [String: String]?
+            let plans: [RawPlan]?
+        }
+        struct RawPlanDay: Decodable {
+            let day: Int
+            let portions: [[Int]]
+        }
+        struct RawPlan: Decodable {
+            let id: String
+            let title: String
+            let started: Bool
+            let days: [RawPlanDay]
         }
 
         guard let raw = try? JSONDecoder().decode(RawCatalog.self, from: jsonData),
@@ -148,6 +222,23 @@ struct CarPlayBibleCatalog: Sendable {
                 trackId: $0.trackId ?? ""
             )
         }
+        let heard = readHeard(baseDir: baseDir)
+        let plans = (raw.plans ?? []).compactMap { rawPlan -> ReadingPlan? in
+            var started = rawPlan.started
+            let days = rawPlan.days.compactMap { rawDay -> PlanDay? in
+                let portions = rawDay.portions.filter { $0.count >= 2 }.map { values -> Portion in
+                    let inCar = heard.contains(
+                        heardKey(planId: rawPlan.id, day: rawDay.day, bookIdx: values[0], chapter: values[1])
+                    )
+                    if inCar { started = true }
+                    let marked = values.count > 2 && values[2] == 1
+                    return Portion(bookIdx: values[0], chapter: values[1], heard: inCar || marked)
+                }
+                return portions.isEmpty ? nil : PlanDay(day: rawDay.day, portions: portions)
+            }
+            guard !days.isEmpty else { return nil }
+            return ReadingPlan(id: rawPlan.id, title: rawPlan.title, started: started, days: days)
+        }
         return CarPlayBibleCatalog(
             baseDir: baseDir,
             version: version,
@@ -158,8 +249,83 @@ struct CarPlayBibleCatalog: Sendable {
             cdnBase: normalizedCdn,
             lastPlayed: lp,
             books: books,
-            labels: Labels(raw.labels ?? [:])
+            labels: Labels(raw.labels ?? [:]),
+            plans: plans
         )
+    }
+
+    private struct HeardChapter: Codable {
+        let planId: String
+        let day: Int
+        let bookIdx: Int
+        let chapter: Int
+        let at: Int
+    }
+
+    private static func heardKey(planId: String, day: Int, bookIdx: Int, chapter: Int) -> String {
+        "\(day):\(bookIdx):\(chapter):\(planId)"
+    }
+
+    /// What was heard in the car and the app has not marked in the plans yet.
+    private static func readHeard(baseDir: URL?) -> Set<String> {
+        guard let dir = baseDir?.appendingPathComponent(heardDirName, isDirectory: true),
+              let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else {
+            return []
+        }
+        var keys = Set<String>()
+        for name in names where name.hasSuffix(".json") {
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)),
+                  let entry = try? JSONDecoder().decode(HeardChapter.self, from: data) else { continue }
+            keys.insert(heardKey(planId: entry.planId, day: entry.day, bookIdx: entry.bookIdx, chapter: entry.chapter))
+        }
+        return keys
+    }
+
+    /// Keeps, for the app to mark in the plan, a plan chapter that played to its end
+    /// (`collectHeard` in car-catalog-sync.service.ts). The app may be closed.
+    func writeHeard(_ item: QueueItem) {
+        guard let plan = item.plan,
+              let dir = baseDir?.appendingPathComponent(Self.heardDirName, isDirectory: true) else { return }
+        let at = Int(Date().timeIntervalSince1970 * 1000)
+        let entry = HeardChapter(
+            planId: plan.planId, day: plan.day, bookIdx: item.book.index, chapter: item.chapter, at: at
+        )
+        guard let data = try? JSONEncoder().encode(entry) else { return }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? data.write(to: dir.appendingPathComponent("\(at)-\(plan.day)-\(plan.portion).json"), options: .atomic)
+    }
+
+    /// The whole book, starting at the chosen chapter.
+    func queue(for book: Book, chapter: Int) -> (items: [QueueItem], start: Int) {
+        let items = (1...max(1, book.chapters)).map { QueueItem(book: book, chapter: $0, plan: nil) }
+        return (items, min(max(0, chapter - 1), items.count - 1))
+    }
+
+    /// The plan from a day on, starting at the day's first chapter not heard yet (at its
+    /// first one when all were), as the Plans page does. Empty when nothing can be played.
+    func queue(for plan: ReadingPlan, day: PlanDay) -> (items: [QueueItem], start: Int) {
+        guard let from = plan.days.firstIndex(where: { $0.day == day.day }) else { return ([], 0) }
+        let pending = day.portions.firstIndex { !$0.heard } ?? 0
+        var items: [QueueItem] = []
+        var start = 0
+        for (offset, planDay) in plan.days[from...].prefix(1 + Self.planQueueDays).enumerated() {
+            for (index, portion) in planDay.portions.enumerated() {
+                // Not narrated yet by the voice in use.
+                guard let book = book(at: portion.bookIdx),
+                      portion.chapter >= 1, portion.chapter <= book.chapters else { continue }
+                if offset == 0 && index < pending { start += 1 }
+                let ref = PlanRef(planId: plan.id, title: plan.title, day: planDay.day, portion: index)
+                items.append(QueueItem(book: book, chapter: portion.chapter, plan: ref))
+            }
+        }
+        return (items, max(0, min(start, items.count - 1)))
+    }
+
+    /// "Gênesis 1, Salmos 23"
+    func chapterNames(of day: PlanDay) -> String {
+        day.portions.compactMap { portion in
+            book(at: portion.bookIdx).map { "\($0.name) \(portion.chapter)" }
+        }.joined(separator: ", ")
     }
 
     static func defaultCatalog(baseDir: URL?) -> CarPlayBibleCatalog {
@@ -173,7 +339,8 @@ struct CarPlayBibleCatalog: Sendable {
             cdnBase: defaultCdnBase,
             lastPlayed: nil,
             books: defaultPortugueseBooks(),
-            labels: Labels()
+            labels: Labels(),
+            plans: []
         )
     }
 
