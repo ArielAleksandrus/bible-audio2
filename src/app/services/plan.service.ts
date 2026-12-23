@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { Subject } from 'rxjs';
 import { dbPromise } from '../storage/my-db';
 import { Plan } from '../models/plan';
+import { progressScore } from '../utils/plan-merge';
 import { HttpClient } from '@angular/common/http';
 
 export interface SaveOptions {
@@ -9,6 +10,11 @@ export interface SaveOptions {
   resetDays?: number[];
   /** The plan is being (re)started from scratch: no earlier mark is kept. */
   restart?: boolean;
+  /**
+   * Saved by SyncService itself (a merge with the cloud copy): planSaved$ is
+   * not emitted, so the save doesn't echo back to the cloud as a new change.
+   */
+  silent?: boolean;
 }
 
 const AVAILABLE_PLANS = ['first-steps', 'new-testament', 'christmas', 'easter', 'valley-of-shadow'];
@@ -66,11 +72,7 @@ export class PlanService {
   // truth when merging two devices' copies of the same plan, since it's
   // immune to clock skew (unlike comparing save timestamps).
   progressScore(plan: Plan): number {
-    let score = 0;
-    for(const goal of plan.goals)
-      for(const portion of goal.portions)
-        if(portion.completed) score++;
-    return score;
+    return progressScore(plan);
   }
 
   /**
@@ -80,19 +82,25 @@ export class PlanService {
    * when the plan being saved is an older copy (a page's, or a sync merge
    * that read it before the last chapter ended): its marks are kept. Only
    * resetting a day (`resetDays`) or restarting the plan (`restart`) unmarks.
+   *
+   * The read of the stored copy and the write happen in one IndexedDB
+   * transaction: two saves close together (a chapter ending while a sync
+   * merge saves) can't both read the old copy and drop each other's marks.
    */
   async save(plan: Plan, opts: SaveOptions = {}): Promise<void> {
     const db = await dbPromise;
+    const tx = db.transaction('plans', 'readwrite');
     if (!opts.restart) {
-      const stored: Plan | undefined = await db.get('plans', plan.id);
+      const stored: Plan | undefined = await tx.store.get(plan.id);
       if (stored && this.keepCompleted(plan, stored, opts.resetDays ?? [])) {
         plan.stoppedAt = this.stoppedAt(plan);
         plan.daysRemaining = plan.days + 1 - plan.stoppedAt.day;
       }
     }
     plan.updatedAt = Date.now();
-    await db.put('plans', plan);
-    this.planSaved$.next(plan);
+    await tx.store.put(plan);
+    await tx.done;
+    if (!opts.silent) this.planSaved$.next(plan);
   }
 
   /** Copies onto `plan` the chapters `stored` has marked, except in the days being reset. Returns whether any was restored. */

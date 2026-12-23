@@ -192,7 +192,10 @@ function createFallbackDb(): any {
     delete: noop,
     clear: noop,
     objectStore: () => mockTx,
-  };
+  } as Record<string, unknown>;
+  // idb's tx.store / tx.done, used by PlanService.save's single transaction.
+  mockTx['store'] = mockTx;
+  mockTx['done'] = Promise.resolve();
 
   return {
     get: () => null,
