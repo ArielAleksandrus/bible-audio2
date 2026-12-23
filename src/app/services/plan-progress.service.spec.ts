@@ -41,6 +41,7 @@ describe('PlanProgressService', () => {
           save: vi.fn(async (p: Plan) => { stored[p.id] = structuredClone(p); }),
           stoppedAt: new PlanService(null as never).stoppedAt,
           catalogPlans: vi.fn(async () => [{ ...plan(), status: undefined }]),
+          catalogHasAll: vi.fn(() => true),
           incrementCompletionCount: vi.fn(async () => 1),
         } },
         { provide: PlanStatsService, useValue: { countComplete: vi.fn(), countStart: vi.fn() } },
@@ -60,6 +61,33 @@ describe('PlanProgressService', () => {
 
   describe('heard in the car', () => {
     const heard = (chapter: number, at: number, day = 1) => ({ planId: 'annual', day, bookIdx: MK, chapter, at });
+
+    it('says when it is done with a chapter, so the car file can go', async () => {
+      expect(await service.heardInCar(heard(6, 4000))).toBe(true);
+      // Heard twice in the car (or also with the app open): marked once, still done.
+      expect(await service.heardInCar(heard(6, 5000))).toBe(true);
+      expect(stored['annual'].goals[0].portions.filter(p => p.completed).length).toBe(1);
+    });
+
+    it('asks to try again later when it could not save, without losing the next chapters', async () => {
+      const planServ = TestBed.inject(PlanService) as unknown as { save: ReturnType<typeof vi.fn> };
+      planServ.save.mockRejectedValueOnce(new Error('IndexedDB busy'));
+      expect(await service.heardInCar(heard(6, 4000))).toBe(false);
+      expect(stored['annual'].goals[0].portions[0].completed).toBeFalsy();
+      expect(await service.heardInCar(heard(7, 4100))).toBe(true);
+      expect(await service.heardInCar(heard(6, 4000))).toBe(true);
+      expect(stored['annual'].goals[0].completed).toBe(true);
+    });
+
+    it('a plan it cannot find: tried again later unless the plans were all loaded', async () => {
+      const planServ = TestBed.inject(PlanService) as unknown as { catalogHasAll: ReturnType<typeof vi.fn> };
+      const other = { ...heard(6, 4000), planId: 'not-loaded' };
+      planServ.catalogHasAll.mockReturnValue(false);
+      expect(await service.heardInCar(other)).toBe(false);
+      planServ.catalogHasAll.mockReturnValue(true);
+      expect(await service.heardInCar(other)).toBe(true);
+      expect(stored['not-loaded']).toBeUndefined();
+    });
 
     it('marks the chapter, but not for a run started later', async () => {
       stored['annual'].startedAt = new Date(5000).toISOString();

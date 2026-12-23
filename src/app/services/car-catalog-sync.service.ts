@@ -10,7 +10,7 @@ import {
   BibleService,
   trackId,
 } from './bible.service';
-import { PlanProgressService, type CarHeardChapter } from './plan-progress.service';
+import { PlanProgressService } from './plan-progress.service';
 import { PlanService } from './plan.service';
 import { PreferencesService } from './preferences.service';
 import {
@@ -24,6 +24,7 @@ import {
 import { CarLabels, carLabels } from '../data/car-labels';
 import { bookDisplayName } from '../utils/bible-text.util';
 import { planText } from '../utils/plan-text';
+import { drainCarHeard, type CarHeardFolder } from '../utils/car-heard-drain';
 import { isNativeApp, nativePlatform } from '../utils/platform.util';
 import type { Plan } from '../models/plan';
 import type { CarQueue } from './audio-engine';
@@ -234,37 +235,46 @@ export class CarCatalogSyncService {
     return (await Promise.all(days.map(goal => this.bibleService.genDailyPlanTracks(bible, plan, goal.day)))).flat();
   }
 
-  private collecting = false;
-  private async collectHeard(): Promise<void> {
-    if (this.collecting) return;
-    this.collecting = true;
-    try {
-      const { Filesystem, Encoding } = await import('@capacitor/filesystem');
-      const directory = await this.directory();
-      // No folder: nothing was ever heard in a plan in the car.
-      const { files } = await Filesystem.readdir({ path: CAR_HEARD_DIR, directory }).catch(() => ({ files: [] }));
-      const names = files.map(f => f.name).filter(name => name.endsWith('.json')).sort();
-      if (!names.length) return;
-      for (const name of names) {
-        try {
-          const { data } = await Filesystem.readFile({
-            path: `${CAR_HEARD_DIR}/${name}`, directory, encoding: Encoding.UTF8,
-          });
-          await this.planProgress.heardInCar(JSON.parse(String(data)) as CarHeardChapter);
-        } catch (err) {
-          console.warn('CarCatalogSyncService: unreadable chapter heard in the car', name, err);
-        }
-      }
-      // The car adds these files to the catalog's marks: they only go once the catalog has them.
-      await this.persist();
-      for (const name of names) {
-        await Filesystem.deleteFile({ path: `${CAR_HEARD_DIR}/${name}`, directory }).catch(() => undefined);
-      }
-    } catch (err) {
-      console.warn('CarCatalogSyncService: could not read what was heard in the car', err);
-    } finally {
-      this.collecting = false;
+  private collecting: Promise<void> | null = null;
+  private collectAgain = false;
+  /**
+   * Marks in the plans the chapters heard in the car (drainCarHeard). Asked
+   * while running, it runs once more right after: a chapter the car wrote
+   * meanwhile is not left for the next time the app opens.
+   */
+  private collectHeard(): Promise<void> {
+    if (this.collecting) {
+      this.collectAgain = true;
+      return this.collecting;
     }
+    this.collecting = (async () => {
+      do {
+        this.collectAgain = false;
+        try {
+          const result = await drainCarHeard(await this.heardFolder(),
+            heard => this.planProgress.heardInCar(heard),
+            // The car adds these files to the catalog's marks: they only go once the catalog has them.
+            () => this.persist());
+          if (result.kept) console.warn('CarCatalogSyncService: chapters heard in the car kept for later', result.kept);
+        } catch (err) {
+          console.warn('CarCatalogSyncService: could not read what was heard in the car', err);
+        }
+      } while (this.collectAgain);
+    })().finally(() => (this.collecting = null));
+    return this.collecting;
+  }
+
+  private async heardFolder(): Promise<CarHeardFolder> {
+    const { Filesystem, Encoding } = await import('@capacitor/filesystem');
+    const directory = await this.directory();
+    const path = (name: string) => `${CAR_HEARD_DIR}/${name}`;
+    return {
+      // No folder: nothing was ever heard in a plan in the car.
+      list: async () => (await Filesystem.readdir({ path: CAR_HEARD_DIR, directory }).catch(() => ({ files: [] })))
+        .files.map(f => f.name),
+      read: async name => String((await Filesystem.readFile({ path: path(name), directory, encoding: Encoding.UTF8 })).data),
+      remove: async name => { await Filesystem.deleteFile({ path: path(name), directory }); },
+    };
   }
 
   private async directory() {

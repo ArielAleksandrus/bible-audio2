@@ -207,7 +207,12 @@ public class BibleCarCatalogTest {
         assertEquals("a-7", catalog.writeHeard("2:2:1:a-7", 1000L));
         assertEquals("b", catalog.writeHeard("1:1:0:b", 2000L));
         assertEquals(null, catalog.writeHeard("1:8:0:b", 3000L));
-        assertEquals(2, new File(root, BibleCarCatalog.HEARD_DIR_NAME).list().length);
+        String[] written = new File(root, BibleCarCatalog.HEARD_DIR_NAME).list();
+        assertEquals(2, written.length);
+        // Only finished files, named by the time heard, for the app to read in order.
+        java.util.Arrays.sort(written);
+        assertEquals("1000-2-1.json", written[0]);
+        assertEquals("2000-1-0.json", written[1]);
 
         BibleCarCatalog after = BibleCarCatalog.parseJson(PLANS_JSON, root);
         assertNotNull(after);

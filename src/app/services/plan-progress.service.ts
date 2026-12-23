@@ -59,31 +59,41 @@ export class PlanProgressService {
     await this.saveProgress(plan);
   }
 
-  /** Marks what was heard in the car, starting the plan when it wasn't under way. */
-  heardInCar(heard: CarHeardChapter): Promise<void> {
-    return (this.queue = this.queue.then(() => this.markHeardInCar(heard)).catch(err =>
-      console.error('PlanProgressService: could not mark the chapter heard in the car', err)));
+  /**
+   * Marks what was heard in the car, starting the plan when it wasn't under way.
+   * Resolves true when it is done with (marked, or nothing to mark), false when
+   * it could not be marked now and must be tried again later (the car's file is kept).
+   */
+  heardInCar(heard: CarHeardChapter): Promise<boolean> {
+    const run = this.queue.then(() => this.markHeardInCar(heard)).catch(err => {
+      console.error('PlanProgressService: could not mark the chapter heard in the car', err);
+      return false;
+    });
+    this.queue = run.then(() => undefined);
+    return run;
   }
 
-  private async markHeardInCar({ planId, day, bookIdx, chapter, at }: CarHeardChapter): Promise<void> {
+  private async markHeardInCar({ planId, day, bookIdx, chapter, at }: CarHeardChapter): Promise<boolean> {
     let plan = await this.planServ.get(planId);
     if (plan?.status === 'started' || plan?.status === 'late') {
       // Heard before the plan was started over: belongs to the earlier run.
-      if (plan.startedAt && at < Date.parse(plan.startedAt)) return;
+      if (plan.startedAt && at < Date.parse(plan.startedAt)) return true;
     } else {
       // The very chapter that finished the plan, already marked by chapterHeard().
-      if (plan?.status === 'completed' && at <= (plan.updatedAt ?? 0) + 60_000) return;
+      if (plan?.status === 'completed' && at <= (plan.updatedAt ?? 0) + 60_000) return true;
       plan = (await this.planServ.catalogPlans()).find(p => p.id === planId);
-      if (!plan) return;
+      // Not offered (any more), or the plans could not all be loaded: then try again later.
+      if (!plan) return this.planServ.catalogHasAll();
       plan.status = 'started';
       plan.startedAt = new Date(at).toISOString();
       await this.planServ.save(plan, { restart: true });
       this.analytics.planStarted(plan.id);
       this.planStats.countStart(plan.id);
     }
-    if (!this.markChapter(plan, bookIdx, chapter, day)) return;
+    if (!this.markChapter(plan, bookIdx, chapter, day)) return true;
     plan.lastUsedAt = Math.max(plan.lastUsedAt ?? 0, at);
     await this.saveProgress(plan);
+    return true;
   }
 
   /**

@@ -13,7 +13,10 @@ O catálogo exibido no carro é sincronizado automaticamente pelo serviço Angul
 ### Planos de leitura
 
 - Primeira aba, nos dois. Os planos em andamento vêm antes (o usado por último em cima), depois os outros; tocar num dia toca o que falta nele e segue pelos 7 dias seguintes.
-- O capítulo de plano ouvido até o fim no carro vira um arquivo em `car-heard/`, escrito pela parte nativa, porque o app pode estar fechado. O app o marca no plano ao abrir ou voltar (`collectHeard` → `PlanProgressService.heardInCar`), começando o plano se preciso, e apaga o arquivo. Até lá o carro já mostra o capítulo como ouvido.
+- O capítulo de plano ouvido até o fim no carro vira um arquivo em `car-heard/`, escrito pela parte nativa, porque o app pode estar fechado e sem internet (Android: `BibleCarCatalog.writeHeard`, gravado em `.tmp`, sincronizado no disco e renomeado; iOS: `CarPlayBibleCatalog.writeHeard`, escrita `.atomic`). O nome começa pela hora em ms, então o app lê na ordem em que foi ouvido.
+- O app o marca no plano ao abrir, ao voltar para a tela e logo depois de cada capítulo de plano que termina com ele aberto (`CarCatalogSyncService.collectHeard` → `drainCarHeard` em `src/app/utils/car-heard-drain.ts` → `PlanProgressService.heardInCar`), começando o plano se preciso. Até lá o carro já mostra o capítulo como ouvido.
+- Um arquivo só é apagado depois que o capítulo foi salvo no plano e o catálogo do carro foi regravado. Se não der para salvar agora (erro no armazenamento, planos não carregados), o arquivo fica para a próxima vez: nada ouvido no carro se perde. Ler o mesmo arquivo duas vezes não muda nada (capítulo ouvido continua ouvido). Pedido enquanto já está lendo, ele lê de novo logo em seguida.
+- O plano salvo entra na fila de sincronização (`SyncService`): sem internet fica no aparelho e vai para a nuvem quando a conexão volta, juntando com o que outro aparelho tiver ouvido (o progresso mais avançado vence).
 
 ## 2. Android Auto
 

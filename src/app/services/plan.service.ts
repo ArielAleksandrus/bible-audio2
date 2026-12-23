@@ -46,11 +46,13 @@ export class PlanService {
   }
 
   private catalog?: Promise<Plan[]>;
+  private catalogComplete = false;
   /** Every plan the app offers, with nothing heard. Copies: the caller may change them. */
   async catalogPlans(): Promise<Plan[]> {
     this.catalog ??= this.fetchPlans();
     const plans = await this.catalog;
-    if (plans.length < AVAILABLE_PLANS.length) this.catalog = undefined; // one failed: try again next time
+    this.catalogComplete = plans.length >= AVAILABLE_PLANS.length;
+    if (!this.catalogComplete) this.catalog = undefined; // one failed: try again next time
     return [...plans, SamplePlan as Plan].map(plan => ({
       id: plan.id, title: plan.title, author: plan.author, description: plan.description, days: plan.days,
       goals: plan.goals.map(goal => ({
@@ -60,6 +62,11 @@ export class PlanService {
         portions: goal.portions.map(p => ({ bookIdx: p.bookIdx, chapter: p.chapter, completed: false })),
       })),
     }));
+  }
+
+  /** Whether the last catalogPlans() had every plan: a plan missing from it then really isn't offered. */
+  catalogHasAll(): boolean {
+    return this.catalogComplete;
   }
 
   stoppedAt(plan: Plan): {day: number, portionIdx: number} {

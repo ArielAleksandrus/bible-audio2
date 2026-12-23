@@ -458,8 +458,13 @@ public final class BibleCarCatalog {
             File partial = new File(dir, name + ".tmp");
             try (FileOutputStream out = new FileOutputStream(partial)) {
                 out.write(json.getBytes(StandardCharsets.UTF_8));
+                // On disk before the rename: a phone turned off in the car never leaves an empty file.
+                out.getFD().sync();
             }
-            return partial.renameTo(new File(dir, name + ".json")) ? plan.id : null;
+            if (partial.renameTo(new File(dir, name + ".json"))) return plan.id;
+            //noinspection ResultOfMethodCallIgnored
+            partial.delete();
+            return null;
         } catch (Exception e) {
             return null;
         }

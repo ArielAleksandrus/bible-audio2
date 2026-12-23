@@ -6,6 +6,12 @@ import { AuthService } from './auth.service';
 import { PlanService, SaveOptions } from './plan.service';
 import { PLAN_REMOTE, PlanRemote, RemoteCompletion, SYNC_TRIGGERS, SyncTriggers } from '../storage/plan-remote';
 import { Plan } from '../models/plan';
+import { PlanProgressService, CarHeardChapter } from './plan-progress.service';
+import { AudioService } from './audio.service';
+import { AnalyticsService } from './analytics.service';
+import { PlanStatsService } from './plan-stats.service';
+import { PlanCelebrationService } from './plan-celebration.service';
+import { CarHeardFolder, drainCarHeard } from '../utils/car-heard-drain';
 
 const MK = 40;
 const UID = 'u1';
@@ -96,6 +102,10 @@ class FakePlanService {
     if (!opts.silent) this.planSaved$.next(plan);
   }
   async delete(id: string) { this.store.delete(id); this.planDeleted$.next(id); }
+  stoppedAt(plan: Plan) { return this.real.stoppedAt(plan); }
+  async catalogPlans() { return [fresh({ status: undefined, startedAt: undefined })]; }
+  catalogHasAll() { return true; }
+  async incrementCompletionCount() { return 1; }
   async getAllCompletionCounts() { return { ...this.counts }; }
   async getAllCompletionDates() { return {}; }
   async setCompletionCount(id: string, count: number, lastCompletedAt?: number) {
@@ -128,6 +138,11 @@ describe('SyncService (offline progress and reconnection)', () => {
         { provide: SYNC_TRIGGERS, useValue: triggers },
         { provide: PlanService, useValue: plans },
         { provide: AuthService, useValue: { user$, get currentUser() { return user$.value; } } },
+        // For the chapters heard in the car (PlanProgressService.heardInCar).
+        { provide: AudioService, useValue: { trackEnded$: new BehaviorSubject(null) } },
+        { provide: AnalyticsService, useValue: { planStarted: () => {}, planCompleted: () => {} } },
+        { provide: PlanStatsService, useValue: { countStart: () => {}, countComplete: () => {} } },
+        { provide: PlanCelebrationService, useValue: { show: async () => {} } },
       ],
     });
     return TestBed.inject(SyncService);
@@ -277,6 +292,104 @@ describe('SyncService (offline progress and reconnection)', () => {
     expect(plans.store.has('annual')).toBe(false);
     expect(remote.server.has('annual')).toBe(false);
     expect(sync).toBeTruthy();
+  });
+
+  describe('chapters heard in the car (Android Auto / CarPlay) with the app closed', () => {
+    const AT = Date.parse('2026-12-20T10:00:00.000Z');
+    const carFile = (day: number, chapter: number, at: number, planId = 'annual') =>
+      JSON.stringify({ planId, day, bookIdx: MK, chapter, at } satisfies CarHeardChapter);
+    /** car-heard/ as the native side leaves it (BibleCarCatalog.writeHeard / CarPlayBibleCatalog.writeHeard). */
+    const folderOf = (files: Record<string, string>): CarHeardFolder & { files: Record<string, string> } => ({
+      files,
+      list: async () => Object.keys(files),
+      read: async name => files[name],
+      remove: async name => { delete files[name]; },
+    });
+    /** What CarCatalogSyncService.collectHeard does when the app opens or comes back. */
+    const collect = (folder: CarHeardFolder) => {
+      const progress = TestBed.inject(PlanProgressService);
+      return drainCarHeard(folder, h => progress.heardInCar(h));
+    };
+
+    it('offline: marked on the device when the app opens, and sent when the connection comes back', async () => {
+      remote.goOffline();
+      // Heard in the car on a trip, app closed, no internet; day 1 ch. 2 twice (Android Auto and later CarPlay).
+      const folder = folderOf({
+        [`${AT}-1-1.json`]: carFile(1, 2, AT),
+        [`${AT + 1}-1-1.json`]: carFile(1, 2, AT + 1),
+        [`${AT + 2}-2-0.json`]: carFile(2, 3, AT + 2),
+        [`${AT + 3}-2-1.tmp`]: '{"planId":"ann', // the car was still writing it
+      });
+
+      const sync = openApp(); // the app opens, still offline
+      await settle();
+      expect(await collect(folder)).toEqual({ marked: 3, kept: 0, dropped: 0 });
+      await settle();
+      await sync.syncNow();
+
+      expect(marks(plans.store.get('annual'))).toEqual([[true, true], [true, false], [false]]);
+      expect(plans.store.get('annual')!.lastUsedAt).toBe(AT + 2);
+      expect(Object.keys(folder.files)).toEqual([`${AT + 3}-2-1.tmp`]);
+      expect(marks(remote.server.get('annual'))).toEqual([[true, false], [false, false], [false]]);
+      expect(sync.unsyncedPlanIds()).toEqual(['annual']);
+
+      // Meanwhile another device heard day 3. Internet is back: both sides end with everything.
+      remote.server.set('annual', heard(fresh(), [1, 0], [3, 0]));
+      remote.loseQueue();
+      remote.goOnline();
+      reconnect.forEach(fn => fn());
+      await new Promise(r => setTimeout(r, 600));
+      await sync.syncNow();
+      await settle();
+      const all = [[true, true], [true, false], [true]];
+      expect(marks(plans.store.get('annual'))).toEqual(all);
+      expect(marks(remote.server.get('annual'))).toEqual(all);
+      expect(sync.unsyncedPlanIds()).toEqual([]);
+    });
+
+    it('an older cloud copy never undoes what was heard in the car', async () => {
+      const folder = folderOf({ [`${AT}-2-0.json`]: carFile(2, 3, AT), [`${AT + 1}-2-1.json`]: carFile(2, 4, AT + 1) });
+      const sync = openApp();
+      await settle();
+      await collect(folder);
+      await settle();
+      // The cloud still has only day 1 ch. 1 (as before the trip).
+      remote.server.set('annual', heard(fresh(), [1, 0]));
+      await sync.syncNow();
+      await settle();
+      const expected = [[true, false], [true, true], [false]];
+      expect(marks(plans.store.get('annual'))).toEqual(expected);
+      expect(marks(remote.server.get('annual'))).toEqual(expected);
+    });
+
+    it('a plan started in the car (not under way on the phone) is started and goes to the cloud', async () => {
+      plans.store.clear();
+      remote.server.clear();
+      const folder = folderOf({ [`${AT}-1-0.json`]: carFile(1, 1, AT) });
+      const sync = openApp();
+      await settle();
+      await collect(folder);
+      await settle();
+      await sync.syncNow();
+      await settle();
+      expect(plans.store.get('annual')!.status).toBe('started');
+      expect(plans.store.get('annual')!.startedAt).toBe(new Date(AT).toISOString());
+      expect(marks(remote.server.get('annual'))).toEqual([[true, false], [false, false], [false]]);
+    });
+
+    it('a save that fails keeps the car file; the next collect marks it', async () => {
+      const folder = folderOf({ [`${AT}-1-1.json`]: carFile(1, 2, AT) });
+      openApp();
+      await settle();
+      const save = plans.save.bind(plans);
+      plans.save = async () => { throw new Error('IndexedDB busy'); };
+      expect(await collect(folder)).toEqual({ marked: 0, kept: 1, dropped: 0 });
+      expect(Object.keys(folder.files).length).toBe(1);
+      plans.save = save;
+      expect(await collect(folder)).toEqual({ marked: 1, kept: 0, dropped: 0 });
+      expect(marks(plans.store.get('annual'))![0]).toEqual([true, true]);
+      expect(folder.files).toEqual({});
+    });
   });
 
   it('signed out: nothing is sent and nothing is marked pending', async () => {
