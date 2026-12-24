@@ -220,6 +220,89 @@ public class BibleCarCatalogTest {
         assertEquals("✓ Dia 1", after.getChildren("plan:b").get(0).mediaMetadata.title);
     }
 
+    private static void writeFile(File root, String name, String json) throws Exception {
+        try (FileOutputStream fos = new FileOutputStream(new File(root, name))) {
+            fos.write(json.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    /** What the service does while the chapter plays. */
+    private static void playing(File root, String mediaId, long positionMs, long at) {
+        BibleCarCatalog.LastPlayed last = BibleCarCatalog.loadFromDirectory(root).describe(mediaId);
+        assertNotNull(last);
+        assertTrue(BibleCarCatalog.writeLast(root, last, positionMs, at));
+    }
+
+    @Test
+    public void continueGoesOnInThePlanAtTheSamePoint() throws Exception {
+        File root = tempFolder.newFolder("resume");
+        writeFile(root, BibleCarCatalog.CATALOG_FILE_NAME, PLANS_JSON);
+        playing(root, "planitem:2:2:1:a-7", 61_000L, 1000L);
+
+        BibleCarCatalog catalog = BibleCarCatalog.loadFromDirectory(root);
+        MediaItem recent = catalog.getChildren(BibleCarCatalog.HOME_ID).get(0);
+        assertEquals(BibleCarCatalog.RECENT_ID, recent.mediaId);
+        assertEquals("Continuar: Salmos 24", recent.mediaMetadata.title);
+        assertEquals("Meu plano · Dia 2", recent.mediaMetadata.subtitle);
+        for (BibleCarCatalog.ChapterPlaybackQueue queue : new BibleCarCatalog.ChapterPlaybackQueue[]{
+                catalog.buildQueueForMediaId(BibleCarCatalog.RECENT_ID), catalog.buildResumptionQueue()}) {
+            assertNotNull(queue);
+            assertEquals("planitem:2:2:1:a-7", queue.items.get(queue.startIndex).mediaId);
+            assertEquals(61_000L, queue.startPositionMs);
+            assertEquals(3, queue.items.size());
+        }
+        // The same in Planos → "Continuar: Dia 2"; another day starts at its beginning.
+        assertEquals(61_000L, catalog.buildQueueForMediaId("planday:2:a-7").startPositionMs);
+        assertEquals(0L, catalog.buildQueueForMediaId("planday:3:a-7").startPositionMs);
+    }
+
+    @Test
+    public void continueMovesOnWhenThePlanChapterWasHeardToTheEnd() throws Exception {
+        File root = tempFolder.newFolder("resume-next");
+        writeFile(root, BibleCarCatalog.CATALOG_FILE_NAME, PLANS_JSON);
+        playing(root, "planitem:2:2:1:a-7", 61_000L, 1000L);
+        assertEquals("a-7", BibleCarCatalog.loadFromDirectory(root).writeHeard("2:2:1:a-7", 2000L));
+
+        BibleCarCatalog.ChapterPlaybackQueue queue = BibleCarCatalog.loadFromDirectory(root).buildResumptionQueue();
+        assertEquals("planitem:3:3:0:a-7", queue.items.get(queue.startIndex).mediaId);
+        assertEquals(0L, queue.startPositionMs);
+    }
+
+    @Test
+    public void continueFollowsTheLatestOfTheCarAndTheApp() throws Exception {
+        File root = tempFolder.newFolder("resume-latest");
+        writeFile(root, BibleCarCatalog.CATALOG_FILE_NAME, PLANS_JSON.replaceFirst("\\{",
+                "{\"lastPlayed\":{\"bookIdx\":0,\"chapter\":9,\"title\":\"Gênesis 9\"},"));
+        assertEquals(8, BibleCarCatalog.loadFromDirectory(root).buildResumptionQueue().startIndex);
+
+        playing(root, "chapter:0:5", 7000L, 1000L);
+        BibleCarCatalog.ChapterPlaybackQueue inCar = BibleCarCatalog.loadFromDirectory(root).buildResumptionQueue();
+        assertEquals("chapter:0:5", inCar.items.get(inCar.startIndex).mediaId);
+        assertEquals(7000L, inCar.startPositionMs);
+
+        // Then, on the phone, a chapter of a plan.
+        writeFile(root, BibleCarCatalog.LAST_APP_FILE_NAME,
+                "{\"bookIdx\":0,\"chapter\":3,\"planId\":\"a-7\",\"day\":3,\"positionMs\":5000,\"at\":2000}");
+        BibleCarCatalog.ChapterPlaybackQueue inApp = BibleCarCatalog.loadFromDirectory(root).buildResumptionQueue();
+        assertEquals("planitem:3:3:0:a-7", inApp.items.get(inApp.startIndex).mediaId);
+        assertEquals(5000L, inApp.startPositionMs);
+
+        // A file the app is halfway through writing is as if it weren't there.
+        writeFile(root, BibleCarCatalog.LAST_APP_FILE_NAME, "{\"bookIdx\":0,");
+        assertEquals(4, BibleCarCatalog.loadFromDirectory(root).buildResumptionQueue().startIndex);
+    }
+
+    @Test
+    public void continueFallsBackToTheBookWhenThePlanIsGone() throws Exception {
+        File root = tempFolder.newFolder("resume-gone");
+        writeFile(root, BibleCarCatalog.LAST_APP_FILE_NAME,
+                "{\"bookIdx\":18,\"chapter\":23,\"planId\":\"gone\",\"day\":3,\"positionMs\":5000,\"at\":2000}");
+        // Even with no synced catalog.
+        BibleCarCatalog.ChapterPlaybackQueue queue = BibleCarCatalog.loadFromDirectory(root).buildResumptionQueue();
+        assertEquals("chapter:18:23", queue.items.get(queue.startIndex).mediaId);
+        assertEquals(5000L, queue.startPositionMs);
+    }
+
     @Test
     public void idToFileNameEncodesNonAsciiLikeTypeScript() {
         assertEquals("ara-gn-1.mp3", BibleCarCatalog.idToFileName("ara-gn-1", "mp3"));

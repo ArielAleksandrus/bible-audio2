@@ -303,7 +303,10 @@ export class Plans {
       });
 
     // Refresh the lists if a cross-device merge lands while this page is open.
-    this.syncServ.syncCompleted$.subscribe(() => this._loadPlans());
+    this.syncServ.syncCompleted$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      void this.refreshOpenPlan();
+      this._loadPlans();
+    });
 
     this.countListenWhenPlaybackStarts();
 
@@ -372,6 +375,16 @@ export class Plans {
       }
     }
     this._loadPlans();
+    this.cdr.markForCheck();
+  }
+
+  /** The open plan as a sync left it: another device may have unmarked a day or started it over. */
+  private async refreshOpenPlan() {
+    const open = this.currentPlan;
+    const stored = open && await this.planServ.get(open.id);
+    if(!stored || this.currentPlan !== open) return;
+    // A new object, not a change to the old one: that one may be on its way to be saved.
+    this.currentPlan = stored;
     this.cdr.markForCheck();
   }
 

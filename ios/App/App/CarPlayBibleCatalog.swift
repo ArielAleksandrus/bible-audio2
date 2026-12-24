@@ -17,7 +17,19 @@ struct CarPlayBibleCatalog: Sendable {
         let bookIdx: Int
         let chapter: Int
         let title: String
-        let trackId: String
+        /// The reading plan it was heard from, and the day; nil when it was the book.
+        var planId: String?
+        var day: Int?
+        var positionMs = 0
+        /// ms since epoch; 0 when unknown.
+        var at = 0
+    }
+
+    /// Chapters ready to play, from `start` on, `seconds` into it.
+    struct Queue: Sendable {
+        let items: [QueueItem]
+        let start: Int
+        var seconds: Double = 0
     }
 
     struct Portion: Sendable {
@@ -117,6 +129,9 @@ struct CarPlayBibleCatalog: Sendable {
     static let artistName = "Bíblia Narrada"
     static let catalogFileName = "car-catalog.json"
     static let audioDirName = "audios"
+    /// The last chapter heard, by who wrote it: this side, in the car, and the app (src/app/utils/car-last.ts).
+    static let lastFileName = "car-last.json"
+    static let lastAppFileName = "car-last-app.json"
     /// Plan chapters heard in the car, one file each, until the app marks them in the plan.
     static let heardDirName = "car-heard"
     /// Days queued after the chosen one (PLAN_QUEUE_DAYS in car-catalog-sync.service.ts).
@@ -168,7 +183,6 @@ struct CarPlayBibleCatalog: Sendable {
             let bookIdx: Int
             let chapter: Int
             let title: String?
-            let trackId: String?
         }
         struct RawBook: Decodable {
             let index: Int
@@ -218,8 +232,7 @@ struct CarPlayBibleCatalog: Sendable {
             LastPlayed(
                 bookIdx: $0.bookIdx,
                 chapter: $0.chapter,
-                title: $0.title ?? "",
-                trackId: $0.trackId ?? ""
+                title: $0.title ?? ""
             )
         }
         let heard = readHeard(baseDir: baseDir)
@@ -247,11 +260,82 @@ struct CarPlayBibleCatalog: Sendable {
             defaultNarrator: raw.defaultNarrator,
             ext: raw.ext ?? "mp3",
             cdnBase: normalizedCdn,
-            lastPlayed: lp,
+            lastPlayed: latestHeard(baseDir: baseDir, synced: lp, books: books),
             books: books,
             labels: Labels(raw.labels ?? [:]),
             plans: plans
         )
+    }
+
+    /// What car-last.json and car-last-app.json hold.
+    private struct LastFile: Codable {
+        let bookIdx: Int
+        let chapter: Int
+        let planId: String?
+        let day: Int?
+        let positionMs: Int
+        let at: Int
+    }
+
+    /// The latest of the last chapters heard, in the car or in the app, that the voice in use has.
+    private static func latestHeard(baseDir: URL?, synced: LastPlayed?, books: [Book]) -> LastPlayed? {
+        guard let baseDir else { return synced }
+        var latest = synced
+        for name in [lastAppFileName, lastFileName] {
+            // Being written by the app: the other ones do.
+            guard let data = try? Data(contentsOf: baseDir.appendingPathComponent(name)),
+                  let last = try? JSONDecoder().decode(LastFile.self, from: data),
+                  last.at >= (latest?.at ?? 0),
+                  let book = books.first(where: { $0.index == last.bookIdx }),
+                  last.chapter >= 1, last.chapter <= book.chapters else { continue }
+            latest = LastPlayed(
+                bookIdx: last.bookIdx, chapter: last.chapter, title: "",
+                planId: last.planId, day: last.day, positionMs: max(0, last.positionMs), at: last.at
+            )
+        }
+        return latest
+    }
+
+    /// Remembers the last chapter heard in the car, for "Continue" and the play button.
+    func writeLast(_ item: QueueItem, seconds: Double) {
+        guard let baseDir else { return }
+        let last = LastFile(
+            bookIdx: item.book.index, chapter: item.chapter, planId: item.plan?.planId, day: item.plan?.day,
+            positionMs: seconds.isFinite ? Int(max(0, seconds) * 1000) : 0,
+            at: Int(Date().timeIntervalSince1970 * 1000)
+        )
+        guard let data = try? JSONEncoder().encode(last) else { return }
+        try? data.write(to: baseDir.appendingPathComponent(Self.lastFileName), options: .atomic)
+    }
+
+    /// Goes on from the last chapter heard, at the same point: in its plan, when it came from
+    /// one, so that it counts there; otherwise in its book. Nil when nothing was heard yet.
+    func resumeQueue() -> Queue? {
+        guard let last = lastPlayed else { return nil }
+        let seconds = Double(last.positionMs) / 1000
+        if let plan = plans.first(where: { $0.id == last.planId }),
+           let day = plan.days.first(where: { $0.day == last.day }),
+           let portion = day.portions.firstIndex(where: { $0.bookIdx == last.bookIdx && $0.chapter == last.chapter }) {
+            // Heard to the end (here, on the phone or on another device): on to what is left.
+            let queue: Queue
+            if day.portions[portion].heard, let current = plan.currentDay {
+                queue = self.queue(for: plan, day: current)
+            } else {
+                queue = self.queue(for: plan, day: day, portion: portion, seconds: seconds)
+            }
+            if !queue.items.isEmpty { return queue }
+        }
+        guard let book = book(at: last.bookIdx), last.chapter >= 1, last.chapter <= book.chapters else { return nil }
+        let whole = queue(for: book, chapter: last.chapter)
+        return Queue(items: whole.items, start: whole.start, seconds: seconds)
+    }
+
+    /// Where to go when a chapter can't be played: with no connection, the next one that is
+    /// downloaded; otherwise simply the next one. Nil when there is none.
+    func nextPlayable(after index: Int, in items: [QueueItem], offline: Bool) -> Int? {
+        items.indices.first {
+            $0 > index && (!offline || localAudioURL(for: items[$0].book, chapter: items[$0].chapter) != nil)
+        }
     }
 
     private struct HeardChapter: Codable {
@@ -296,16 +380,29 @@ struct CarPlayBibleCatalog: Sendable {
     }
 
     /// The whole book, starting at the chosen chapter.
-    func queue(for book: Book, chapter: Int) -> (items: [QueueItem], start: Int) {
+    func queue(for book: Book, chapter: Int) -> Queue {
         let items = (1...max(1, book.chapters)).map { QueueItem(book: book, chapter: $0, plan: nil) }
-        return (items, min(max(0, chapter - 1), items.count - 1))
+        return Queue(items: items, start: min(max(0, chapter - 1), items.count - 1))
     }
 
     /// The plan from a day on, starting at the day's first chapter not heard yet (at its
-    /// first one when all were), as the Plans page does. Empty when nothing can be played.
-    func queue(for plan: ReadingPlan, day: PlanDay) -> (items: [QueueItem], start: Int) {
-        guard let from = plan.days.firstIndex(where: { $0.day == day.day }) else { return ([], 0) }
-        let pending = day.portions.firstIndex { !$0.heard } ?? 0
+    /// first one when all were), as the Plans page does; from the same point, if it was the last
+    /// one heard. Empty when nothing can be played.
+    func queue(for plan: ReadingPlan, day: PlanDay) -> Queue {
+        guard let pending = day.portions.firstIndex(where: { !$0.heard }) else {
+            return queue(for: plan, day: day, portion: 0, seconds: 0)
+        }
+        let next = day.portions[pending]
+        let wasHere = lastPlayed.map {
+            $0.planId == plan.id && $0.day == day.day && $0.bookIdx == next.bookIdx && $0.chapter == next.chapter
+        } ?? false
+        let seconds = wasHere ? Double(lastPlayed?.positionMs ?? 0) / 1000 : 0
+        return queue(for: plan, day: day, portion: pending, seconds: seconds)
+    }
+
+    /// The plan from one of the chapters of a day on.
+    private func queue(for plan: ReadingPlan, day: PlanDay, portion startPortion: Int, seconds: Double) -> Queue {
+        guard let from = plan.days.firstIndex(where: { $0.day == day.day }) else { return Queue(items: [], start: 0) }
         var items: [QueueItem] = []
         var start = 0
         for (offset, planDay) in plan.days[from...].prefix(1 + Self.planQueueDays).enumerated() {
@@ -313,12 +410,12 @@ struct CarPlayBibleCatalog: Sendable {
                 // Not narrated yet by the voice in use.
                 guard let book = book(at: portion.bookIdx),
                       portion.chapter >= 1, portion.chapter <= book.chapters else { continue }
-                if offset == 0 && index < pending { start += 1 }
+                if offset == 0 && index < startPortion { start += 1 }
                 let ref = PlanRef(planId: plan.id, title: plan.title, day: planDay.day, portion: index)
                 items.append(QueueItem(book: book, chapter: portion.chapter, plan: ref))
             }
         }
-        return (items, max(0, min(start, items.count - 1)))
+        return Queue(items: items, start: max(0, min(start, items.count - 1)), seconds: seconds)
     }
 
     /// "Gênesis 1, Salmos 23"
@@ -329,7 +426,8 @@ struct CarPlayBibleCatalog: Sendable {
     }
 
     static func defaultCatalog(baseDir: URL?) -> CarPlayBibleCatalog {
-        CarPlayBibleCatalog(
+        let books = defaultPortugueseBooks()
+        return CarPlayBibleCatalog(
             baseDir: baseDir,
             version: "otb",
             versionLabel: "Português - OTB",
@@ -337,8 +435,8 @@ struct CarPlayBibleCatalog: Sendable {
             defaultNarrator: nil,
             ext: "mp3",
             cdnBase: defaultCdnBase,
-            lastPlayed: nil,
-            books: defaultPortugueseBooks(),
+            lastPlayed: latestHeard(baseDir: baseDir, synced: nil, books: books),
+            books: books,
             labels: Labels(),
             plans: []
         )

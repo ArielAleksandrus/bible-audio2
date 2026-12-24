@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -39,6 +41,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import live.nlabs.bible.R;
 
@@ -77,10 +81,39 @@ public class BibleCarMediaService extends MediaLibraryService {
     private ExoPlayer idlePlayer;
     private PlaylistManager playlistManager;
     private final Runnable playerObserver = this::followAppPlayer;
-    /** The player whose chapters' ends are being followed, for the reading plans. */
+    /** The player being followed: its chapters' ends, for the plans, and where it is, for "Continue". */
     @Nullable
     private Player heardFrom;
+    /** How often the position is saved while playing (CAR_LAST_EVERY_MS in car-last.ts). */
+    private static final long SAVE_LAST_EVERY_MS = 10_000L;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    /** One write at a time, off the main thread: an older position never lands over a newer one. */
+    private final ExecutorService lastWriter = Executors.newSingleThreadExecutor();
+    /** The chapter {@link #last} describes. */
+    @Nullable
+    private String lastTrackId;
+    @Nullable
+    private BibleCarCatalog.LastPlayed last;
+    private final Runnable saveLastPeriodically = new Runnable() {
+        @Override
+        public void run() {
+            saveLast();
+            handler.postDelayed(this, SAVE_LAST_EVERY_MS);
+        }
+    };
     private final Player.Listener heardListener = new Player.Listener() {
+        @Override
+        public void onIsPlayingChanged(boolean isPlaying) {
+            handler.removeCallbacks(saveLastPeriodically);
+            if (isPlaying) saveLastPeriodically.run();
+            else saveLast();
+        }
+
+        @Override
+        public void onMediaItemTransition(@Nullable MediaItem mediaItem, int reason) {
+            if (heardFrom != null && heardFrom.isPlaying()) saveLast();
+        }
+
         @Override
         public void onPositionDiscontinuity(
                 @NonNull Player.PositionInfo oldPosition,
@@ -176,6 +209,7 @@ public class BibleCarMediaService extends MediaLibraryService {
             playlistManager.setPlayerObserver(null);
         }
         followChapterEnds(null);
+        lastWriter.shutdown(); // What was already handed to it is still written.
         if (mediaLibrarySession != null) {
             mediaLibrarySession.release();
             mediaLibrarySession = null;
@@ -205,9 +239,62 @@ public class BibleCarMediaService extends MediaLibraryService {
     }
 
     private void followChapterEnds(@Nullable Player player) {
-        if (heardFrom != null) heardFrom.removeListener(heardListener);
+        handler.removeCallbacks(saveLastPeriodically);
+        if (heardFrom != null) {
+            // About to be released while playing: the last chance to know where it was.
+            if (heardFrom.isPlaying()) saveLast();
+            heardFrom.removeListener(heardListener);
+        }
         heardFrom = player;
-        if (player != null) player.addListener(heardListener);
+        if (player == null) return;
+        player.addListener(heardListener);
+        if (player.isPlaying()) saveLastPeriodically.run();
+    }
+
+    /**
+     * Remembers the chapter playing and its position, for "Continue" and the play button to go on
+     * from there after the app was closed. Chapters queued by the app are remembered by the app.
+     */
+    private void saveLast() {
+        MediaItem item = heardFrom == null ? null : heardFrom.getCurrentMediaItem();
+        String mediaId = item == null ? null : catalogId(item.mediaId);
+        if (mediaId == null) return;
+        boolean changed = !mediaId.equals(lastTrackId);
+        if (changed) {
+            last = currentCatalog().describe(mediaId);
+            lastTrackId = mediaId;
+        }
+        BibleCarCatalog.LastPlayed playing = last;
+        if (playing == null) return;
+        // Played to its end: from the beginning, not from its last second.
+        long position = heardFrom.getPlaybackState() == Player.STATE_ENDED ? 0L : heardFrom.getCurrentPosition();
+        long now = System.currentTimeMillis();
+        File dir = getFilesDir();
+        lastWriter.execute(() -> {
+            if (!BibleCarCatalog.writeLast(dir, playing, position, now) || !changed) return;
+            handler.post(() -> notifyChanged(BibleCarCatalog.HOME_ID));
+        });
+    }
+
+    /** The catalog's id of a chapter queued in the car; null for the app's own queue. */
+    @Nullable
+    private static String catalogId(String trackId) {
+        if (trackId.startsWith(CAR_PLAN_TRACK_PREFIX)) {
+            return BibleCarCatalog.PLAN_ITEM_PREFIX + trackId.substring(CAR_PLAN_TRACK_PREFIX.length());
+        }
+        if (trackId.startsWith(CAR_TRACK_PREFIX)) {
+            return BibleCarCatalog.CHAPTER_PREFIX + trackId.substring(CAR_TRACK_PREFIX.length());
+        }
+        return null;
+    }
+
+    private void notifyChanged(String... parents) {
+        MediaLibrarySession session = mediaLibrarySession;
+        if (session == null) return;
+        BibleCarCatalog updated = currentCatalog();
+        for (String parent : parents) {
+            session.notifyChildrenChanged(parent, updated.getChildren(parent).size(), null);
+        }
     }
 
     /** A plan's chapter chosen in the car counts in the plan, even with the app closed. */
@@ -215,12 +302,8 @@ public class BibleCarMediaService extends MediaLibraryService {
         if (item == null || !item.mediaId.startsWith(CAR_PLAN_TRACK_PREFIX)) return;
         String planId = currentCatalog().writeHeard(
                 item.mediaId.substring(CAR_PLAN_TRACK_PREFIX.length()), System.currentTimeMillis());
-        MediaLibrarySession session = mediaLibrarySession;
-        if (planId == null || session == null) return;
-        BibleCarCatalog updated = currentCatalog();
-        for (String parent : new String[]{BibleCarCatalog.PLANS_ID, BibleCarCatalog.PLAN_PREFIX + planId}) {
-            session.notifyChildrenChanged(parent, updated.getChildren(parent).size(), null);
-        }
+        if (planId == null) return;
+        notifyChanged(BibleCarCatalog.PLANS_ID, BibleCarCatalog.PLAN_PREFIX + planId);
     }
 
     @Nullable
@@ -487,7 +570,7 @@ public class BibleCarMediaService extends MediaLibraryService {
                             new MediaSession.MediaItemsWithStartPosition(
                                     queue.items,
                                     queue.startIndex,
-                                    Math.max(0L, startPositionMs)
+                                    startPositionMs > 0 ? startPositionMs : queue.startPositionMs
                             )
                     );
                 }
@@ -505,7 +588,8 @@ public class BibleCarMediaService extends MediaLibraryService {
         ) {
             BibleCarCatalog.ChapterPlaybackQueue queue = currentCatalog().buildResumptionQueue();
             return Futures.immediateFuture(
-                    new MediaSession.MediaItemsWithStartPosition(queue.items, queue.startIndex, 0L)
+                    new MediaSession.MediaItemsWithStartPosition(
+                            queue.items, queue.startIndex, queue.startPositionMs)
             );
         }
 

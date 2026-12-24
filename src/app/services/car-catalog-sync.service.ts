@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { TranslateService } from '@ngx-translate/core';
-import { debounceTime, merge } from 'rxjs';
+import { combineLatest, debounceTime, merge } from 'rxjs';
 import type { Bible } from '@arielaleksandrus/bible-picker';
 
 import { AudioService } from './audio.service';
@@ -25,6 +25,7 @@ import { CarLabels, carLabels } from '../data/car-labels';
 import { bookDisplayName } from '../utils/bible-text.util';
 import { planText } from '../utils/plan-text';
 import { drainCarHeard, type CarHeardFolder } from '../utils/car-heard-drain';
+import { CarLast, CarLastTracker } from '../utils/car-last';
 import { isNativeApp, nativePlatform } from '../utils/platform.util';
 import type { Plan } from '../models/plan';
 import type { CarQueue } from './audio-engine';
@@ -33,6 +34,8 @@ import type { Track } from '../models/track';
 export const CAR_CATALOG_FILE = 'car-catalog.json';
 /** One file per plan chapter heard in the car; the app marks it in the plan and deletes the file. */
 export const CAR_HEARD_DIR = 'car-heard';
+/** The last chapter heard in the app, with its place in the plan (src/app/utils/car-last.ts). */
+export const CAR_LAST_APP_FILE = 'car-last-app.json';
 /** Days queued after the chosen one, as on the Plans page (same number in BibleCarCatalog.java and CarPlayBibleCatalog.swift). */
 const PLAN_QUEUE_DAYS = 7;
 /** The last chapter heard, so "Continue" is still in the car after the app is reopened. */
@@ -205,6 +208,13 @@ export class CarCatalogSyncService {
       void this.persist();
     });
 
+    const last = new CarLastTracker();
+    combineLatest([this.audio.currentTrack$, this.audio.timeUpdate$, this.audio.isPlaying$])
+      .subscribe(([track, { currentTime }, playing]) => {
+        const heard = last.next(track, currentTime, playing, Date.now());
+        if (heard) void this.writeLast(heard);
+      });
+
     this.audio.currentTrack$.subscribe(track => {
       const next = this.toLastPlayed(track);
       if (!next) return;
@@ -314,6 +324,23 @@ export class CarCatalogSyncService {
       title: track.title,
       trackId: id,
     };
+  }
+
+  /** In the same line of writes as the catalog: an older position never lands over a newer one. */
+  private writeLast(last: CarLast): Promise<void> {
+    return (this.writing = this.writing.then(async () => {
+      try {
+        const { Filesystem, Encoding } = await import('@capacitor/filesystem');
+        await Filesystem.writeFile({
+          path: CAR_LAST_APP_FILE,
+          data: JSON.stringify(last),
+          directory: await this.directory(),
+          encoding: Encoding.UTF8,
+        });
+      } catch (err) {
+        console.warn('CarCatalogSyncService: failed to write the last chapter heard', err);
+      }
+    }));
   }
 
   private persist(): Promise<void> {

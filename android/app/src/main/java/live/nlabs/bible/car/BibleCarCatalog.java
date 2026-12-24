@@ -58,6 +58,9 @@ public final class BibleCarCatalog {
     public static final String PLAN_ITEM_PREFIX = "planitem:";
     /** Days queued after the chosen one (PLAN_QUEUE_DAYS in car-catalog-sync.service.ts). */
     static final int PLAN_QUEUE_DAYS = 7;
+    /** The last chapter heard, by who wrote it: this side, in the car, and the app (src/app/utils/car-last.ts). */
+    public static final String LAST_FILE_NAME = "car-last.json";
+    public static final String LAST_APP_FILE_NAME = "car-last-app.json";
     /** Plan chapters heard in the car, one file each, until the app marks them in the plan. */
     public static final String HEARD_DIR_NAME = "car-heard";
 
@@ -93,13 +96,23 @@ public final class BibleCarCatalog {
         public final int bookIdx;
         public final int chapter;
         public final String title;
-        public final String trackId;
+        /** The reading plan it was heard from, and the day; null when it was the book. */
+        @Nullable
+        public final String planId;
+        public final int day;
+        public final long positionMs;
+        /** ms since epoch; 0 when unknown. */
+        public final long at;
 
-        public LastPlayed(int bookIdx, int chapter, String title, String trackId) {
+        public LastPlayed(int bookIdx, int chapter, String title, @Nullable String planId, int day,
+                          long positionMs, long at) {
             this.bookIdx = bookIdx;
             this.chapter = chapter;
             this.title = title;
-            this.trackId = trackId;
+            this.planId = planId;
+            this.day = day;
+            this.positionMs = Math.max(0L, positionMs);
+            this.at = at;
         }
     }
 
@@ -126,6 +139,13 @@ public final class BibleCarCatalog {
 
         boolean isHeard() {
             return firstPending() < 0;
+        }
+
+        int indexOf(int bookIdx, int chapter) {
+            for (int i = 0; i < portions.size(); i++) {
+                if (portions.get(i).bookIdx == bookIdx && portions.get(i).chapter == chapter) return i;
+            }
+            return -1;
         }
 
         /** The first chapter not heard yet, or -1. */
@@ -170,10 +190,17 @@ public final class BibleCarCatalog {
     public static final class ChapterPlaybackQueue {
         public final List<MediaItem> items;
         public final int startIndex;
+        /** Where in the first chapter to start: only when going on from the last one heard. */
+        public final long startPositionMs;
 
         public ChapterPlaybackQueue(List<MediaItem> items, int startIndex) {
+            this(items, startIndex, 0L);
+        }
+
+        ChapterPlaybackQueue(List<MediaItem> items, int startIndex, long startPositionMs) {
             this.items = items;
             this.startIndex = startIndex;
+            this.startPositionMs = startPositionMs;
         }
     }
 
@@ -326,7 +353,10 @@ public final class BibleCarCatalog {
                         lp.optInt("bookIdx", -1),
                         lp.optInt("chapter", 1),
                         lp.optString("title", ""),
-                        lp.optString("trackId", "")
+                        null,
+                        0,
+                        0L,
+                        0L
                 );
             }
 
@@ -348,6 +378,7 @@ public final class BibleCarCatalog {
                     parsedBooks.add(new Book(index, iso, abbrev, name, chapters, "OT".equalsIgnoreCase(testament)));
                 }
             }
+            last = latestHeard(filesDir, last, parsedBooks);
             return new BibleCarCatalog(filesDir, version, versionLabel, narrator, defaultNarrator, ext, cdnBase, last, parsedBooks,
                     new Labels(obj.optJSONObject("labels")), parsePlans(obj.optJSONArray("plans"), readHeard(filesDir)));
         } catch (Exception e) {
@@ -357,6 +388,7 @@ public final class BibleCarCatalog {
 
     @NonNull
     public static BibleCarCatalog defaultCatalog(@Nullable File filesDir) {
+        List<Book> books = buildDefaultPortugueseBooks();
         return new BibleCarCatalog(
                 filesDir,
                 "otb",
@@ -365,11 +397,96 @@ public final class BibleCarCatalog {
                 null,
                 "mp3",
                 DEFAULT_CDN_BASE,
-                null,
-                buildDefaultPortugueseBooks(),
+                latestHeard(filesDir, null, books),
+                books,
                 new Labels(null),
                 Collections.emptyList()
         );
+    }
+
+    /** The latest of the last chapters heard, in the car or in the app, that the voice in use has. */
+    @Nullable
+    private static LastPlayed latestHeard(@Nullable File filesDir, @Nullable LastPlayed synced, List<Book> books) {
+        LastPlayed latest = synced;
+        for (String name : new String[]{LAST_APP_FILE_NAME, LAST_FILE_NAME}) {
+            File file = filesDir == null ? null : new File(filesDir, name);
+            if (file == null || !file.isFile()) continue;
+            try {
+                JSONObject o = new JSONObject(readUtf8(file));
+                String planId = o.optString("planId", "");
+                LastPlayed last = new LastPlayed(o.getInt("bookIdx"), o.getInt("chapter"), "",
+                        planId.isEmpty() ? null : planId, o.optInt("day", 0), o.optLong("positionMs", 0L), o.getLong("at"));
+                if (latest != null && last.at < latest.at) continue;
+                for (Book b : books) {
+                    if (b.index == last.bookIdx && last.chapter >= 1 && last.chapter <= b.chapters) latest = last;
+                }
+            } catch (Exception ignored) {
+                // Being written by the app: the other ones do.
+            }
+        }
+        return latest;
+    }
+
+    /**
+     * What a queued chapter is, to be remembered as the last one heard.
+     *
+     * @param mediaId {@link #CHAPTER_PREFIX} or {@link #PLAN_ITEM_PREFIX}; null when it is neither
+     */
+    @Nullable
+    public LastPlayed describe(@NonNull String mediaId) {
+        if (mediaId.startsWith(CHAPTER_PREFIX)) {
+            int[] parsed = parseChapterId(mediaId);
+            return parsed == null ? null : new LastPlayed(parsed[0], parsed[1], "", null, 0, 0L, 0L);
+        }
+        if (!mediaId.startsWith(PLAN_ITEM_PREFIX)) return null;
+        String[] parts = mediaId.substring(PLAN_ITEM_PREFIX.length()).split(":", 4);
+        Portion portion = parts.length < 4 ? null : findPortion(parts);
+        return portion == null ? null
+                : new LastPlayed(portion.bookIdx, portion.chapter, "", parts[3], Integer.parseInt(parts[1]), 0L, 0L);
+    }
+
+    /** Remembers the last chapter heard in the car, for "Continue" and the play button. */
+    public static boolean writeLast(@NonNull File filesDir, @NonNull LastPlayed last, long positionMs, long nowMs) {
+        try {
+            JSONObject json = new JSONObject()
+                    .put("bookIdx", last.bookIdx)
+                    .put("chapter", last.chapter)
+                    .put("positionMs", Math.max(0L, positionMs))
+                    .put("at", nowMs);
+            if (last.planId != null) json.put("planId", last.planId).put("day", last.day);
+            return writeWhole(filesDir, LAST_FILE_NAME, json);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Written apart, flushed to the disk and renamed: nobody ever reads half a file. */
+    private static boolean writeWhole(File dir, String name, JSONObject json) throws IOException {
+        File partial = new File(dir, name + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(partial)) {
+            out.write(json.toString().getBytes(StandardCharsets.UTF_8));
+            // On disk before the rename: a phone turned off in the car never leaves an empty file.
+            out.getFD().sync();
+        }
+        if (partial.renameTo(new File(dir, name))) return true;
+        //noinspection ResultOfMethodCallIgnored
+        partial.delete();
+        return false;
+    }
+
+    /** @param parts {startDay}, {day}, {portion}, {planId} */
+    @Nullable
+    private Portion findPortion(String[] parts) {
+        try {
+            ReadingPlan plan = findPlan(parts[3]);
+            int at = plan == null ? -1 : plan.indexOfDay(Integer.parseInt(parts[1]));
+            if (at < 0) return null;
+            List<Portion> portions = plan.days.get(at).portions;
+            int i = Integer.parseInt(parts[2]);
+            return i >= 0 && i < portions.size() ? portions.get(i) : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /** {@code heard}: what was heard in the car and the app has not marked in the plans yet. */
@@ -438,33 +555,19 @@ public final class BibleCarCatalog {
         String[] parts = itemPath.split(":", 4);
         if (filesDir == null || parts.length < 4) return null;
         try {
+            Portion portion = findPortion(parts);
+            if (portion == null) return null;
             int day = Integer.parseInt(parts[1]);
-            int portionIdx = Integer.parseInt(parts[2]);
-            ReadingPlan plan = findPlan(parts[3]);
-            int at = plan == null ? -1 : plan.indexOfDay(day);
-            if (at < 0 || portionIdx < 0 || portionIdx >= plan.days.get(at).portions.size()) return null;
-            Portion portion = plan.days.get(at).portions.get(portionIdx);
-            String json = new JSONObject()
-                    .put("planId", plan.id)
+            JSONObject json = new JSONObject()
+                    .put("planId", parts[3])
                     .put("day", day)
                     .put("bookIdx", portion.bookIdx)
                     .put("chapter", portion.chapter)
-                    .put("at", nowMs)
-                    .toString();
+                    .put("at", nowMs);
             File dir = new File(filesDir, HEARD_DIR_NAME);
             if (!dir.isDirectory() && !dir.mkdirs()) return null;
-            String name = nowMs + "-" + day + "-" + portionIdx;
-            // Renamed once complete: the app may be reading the folder.
-            File partial = new File(dir, name + ".tmp");
-            try (FileOutputStream out = new FileOutputStream(partial)) {
-                out.write(json.getBytes(StandardCharsets.UTF_8));
-                // On disk before the rename: a phone turned off in the car never leaves an empty file.
-                out.getFD().sync();
-            }
-            if (partial.renameTo(new File(dir, name + ".json"))) return plan.id;
-            //noinspection ResultOfMethodCallIgnored
-            partial.delete();
-            return null;
+            // The app only reads *.json.
+            return writeWhole(dir, nowMs + "-" + day + "-" + Integer.parseInt(parts[2]) + ".json", json) ? parts[3] : null;
         } catch (Exception e) {
             return null;
         }
@@ -530,20 +633,8 @@ public final class BibleCarCatalog {
 
         if (HOME_ID.equals(parentId)) {
             List<MediaItem> roots = new ArrayList<>();
-            if (lastPlayed != null && booksByIndex.containsKey(lastPlayed.bookIdx)) {
-                Book b = booksByIndex.get(lastPlayed.bookIdx);
-                if (b != null && lastPlayed.chapter >= 1 && lastPlayed.chapter <= b.chapters) {
-                    String title = lastPlayed.title.isEmpty()
-                            ? (b.name + " " + lastPlayed.chapter)
-                            : lastPlayed.title;
-                    roots.add(buildPlayableChapterItem(
-                            RECENT_ID,
-                            labels.resume + ": " + title,
-                            b.name,
-                            resolveAudioUriString(b, lastPlayed.chapter)
-                    ));
-                }
-            }
+            MediaItem recent = buildRecentItem();
+            if (recent != null) roots.add(recent);
             if (!getDownloadedBooks().isEmpty()) {
                 roots.add(buildBrowsableItem(
                         DOWNLOADED_ID,
@@ -598,11 +689,9 @@ public final class BibleCarCatalog {
         if (ROOT_ID.equals(mediaId)) {
             return getRootItem();
         }
-        if (RECENT_ID.equals(mediaId) && lastPlayed != null) {
-            Book b = booksByIndex.get(lastPlayed.bookIdx);
-            if (b != null) {
-                return buildChapterItem(b, lastPlayed.chapter);
-            }
+        if (RECENT_ID.equals(mediaId)) {
+            ChapterPlaybackQueue queue = buildRecentQueue();
+            return queue != null ? queue.items.get(queue.startIndex) : null;
         }
         if (PSALMS_ID.equals(mediaId)) {
             Book psalms = booksByIndex.get(18);
@@ -647,11 +736,8 @@ public final class BibleCarCatalog {
             PlanDay current = plan.currentDay();
             return buildPlanQueue((current != null ? current : plan.days.get(0)).day + ":" + plan.id);
         }
-        if (RECENT_ID.equals(mediaId) && lastPlayed != null) {
-            Book b = booksByIndex.get(lastPlayed.bookIdx);
-            if (b != null && lastPlayed.chapter >= 1 && lastPlayed.chapter <= b.chapters) {
-                return new ChapterPlaybackQueue(buildChapterItems(b), lastPlayed.chapter - 1);
-            }
+        if (RECENT_ID.equals(mediaId)) {
+            return buildRecentQueue();
         }
         if (mediaId.startsWith(CHAPTER_PREFIX)) {
             int[] parsed = parseChapterId(mediaId);
@@ -677,14 +763,55 @@ public final class BibleCarCatalog {
         return null;
     }
 
-    @NonNull
-    public ChapterPlaybackQueue buildResumptionQueue() {
-        if (lastPlayed != null) {
-            ChapterPlaybackQueue q = buildQueueForMediaId(RECENT_ID);
-            if (q != null && !q.items.isEmpty()) {
-                return q;
+    /**
+     * Goes on from the last chapter heard, at the same point: in its plan, when it came from one,
+     * so that it counts there; otherwise in its book.
+     */
+    @Nullable
+    private ChapterPlaybackQueue buildRecentQueue() {
+        if (lastPlayed == null) return null;
+        ReadingPlan plan = lastPlayed.planId == null ? null : findPlan(lastPlayed.planId);
+        int at = plan == null ? -1 : plan.indexOfDay(lastPlayed.day);
+        if (at >= 0) {
+            PlanDay day = plan.days.get(at);
+            int portion = day.indexOf(lastPlayed.bookIdx, lastPlayed.chapter);
+            if (portion >= 0) {
+                PlanDay current = plan.currentDay();
+                // Heard to the end (here, on the phone or on another device): on to what is left.
+                ChapterPlaybackQueue queue = day.portions.get(portion).heard && current != null
+                        ? buildPlanQueue(plan, plan.indexOfDay(current.day), current.firstPending(), 0L)
+                        : buildPlanQueue(plan, at, portion, lastPlayed.positionMs);
+                if (queue != null) return queue;
             }
         }
+        Book b = booksByIndex.get(lastPlayed.bookIdx);
+        if (b == null || lastPlayed.chapter < 1 || lastPlayed.chapter > b.chapters) return null;
+        return new ChapterPlaybackQueue(buildChapterItems(b), lastPlayed.chapter - 1, lastPlayed.positionMs);
+    }
+
+    /** "Continue": the chapter it starts at and, in a plan, the plan and the day. */
+    @Nullable
+    private MediaItem buildRecentItem() {
+        ChapterPlaybackQueue queue = buildRecentQueue();
+        if (queue == null) return null;
+        MediaItem first = queue.items.get(queue.startIndex);
+        LastPlayed next = describe(first.mediaId);
+        String from = String.valueOf(first.mediaMetadata.albumTitle);
+        if (next != null && next.planId != null) from += " · " + labels.dayName(next.day);
+        return first.buildUpon()
+                .setMediaId(RECENT_ID)
+                .setMediaMetadata(first.mediaMetadata.buildUpon()
+                        .setTitle(labels.resume + ": " + first.mediaMetadata.title)
+                        .setSubtitle(from)
+                        .setArtist(from)
+                        .build())
+                .build();
+    }
+
+    @NonNull
+    public ChapterPlaybackQueue buildResumptionQueue() {
+        ChapterPlaybackQueue recent = buildRecentQueue();
+        if (recent != null) return recent;
         Book fallback = booksByIndex.get(18); // Psalms 1
         if (fallback == null && !books.isEmpty()) {
             fallback = books.get(0);
@@ -913,7 +1040,7 @@ public final class BibleCarCatalog {
 
     /**
      * The plan from a day on, starting at the day's first chapter not heard yet (at its first one
-     * when all were), as the Plans page does.
+     * when all were), as the Plans page does; from the same point, if it was the last one heard.
      *
      * @param dayPath {day}:{planId}
      */
@@ -929,8 +1056,19 @@ public final class BibleCarCatalog {
             return null;
         }
         if (from < 0) return null;
+        PlanDay day = plan.days.get(from);
+        int pending = day.firstPending();
+        // Stopped in the middle of this very chapter: from the same point.
+        boolean wasHere = pending >= 0 && lastPlayed != null && plan.id.equals(lastPlayed.planId)
+                && lastPlayed.day == day.day
+                && day.indexOf(lastPlayed.bookIdx, lastPlayed.chapter) == pending;
+        return buildPlanQueue(plan, from, Math.max(0, pending), wasHere ? lastPlayed.positionMs : 0L);
+    }
+
+    /** @param from the day's index; {@code portion}: the chapter of that day to start at */
+    @Nullable
+    private ChapterPlaybackQueue buildPlanQueue(ReadingPlan plan, int from, int portion, long positionMs) {
         PlanDay first = plan.days.get(from);
-        int pending = Math.max(0, first.firstPending());
         List<MediaItem> items = new ArrayList<>();
         int startIndex = 0;
         int to = Math.min(plan.days.size(), from + 1 + PLAN_QUEUE_DAYS);
@@ -941,7 +1079,7 @@ public final class BibleCarCatalog {
                 Book b = booksByIndex.get(p.bookIdx);
                 // Not narrated yet by the voice in use.
                 if (b == null || p.chapter < 1 || p.chapter > b.chapters) continue;
-                if (d == from && i < pending) startIndex++;
+                if (d == from && i < portion) startIndex++;
                 items.add(buildPlayableChapterItem(
                         PLAN_ITEM_PREFIX + first.day + ":" + day.day + ":" + i + ":" + plan.id,
                         b.name + " " + p.chapter,
@@ -950,7 +1088,7 @@ public final class BibleCarCatalog {
             }
         }
         if (items.isEmpty()) return null;
-        return new ChapterPlaybackQueue(items, Math.min(startIndex, items.size() - 1));
+        return new ChapterPlaybackQueue(items, Math.min(startIndex, items.size() - 1), positionMs);
     }
 
     private MediaItem buildChapterItem(Book book, int chapter) {

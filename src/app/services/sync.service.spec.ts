@@ -11,6 +11,8 @@ import { AudioService } from './audio.service';
 import { AnalyticsService } from './analytics.service';
 import { PlanStatsService } from './plan-stats.service';
 import { PlanCelebrationService } from './plan-celebration.service';
+import { replacedRuns } from '../utils/plan-merge';
+import type { RemovedPlanRuns } from '../utils/removed-plan-runs';
 import { CarHeardFolder, drainCarHeard } from '../utils/car-heard-drain';
 
 const MK = 40;
@@ -81,27 +83,30 @@ class FakeRemote implements PlanRemote {
   get queued() { return this.queue.length; }
 }
 
-/** PlanService over a Map, with the real keepCompleted/stoppedAt rules. */
+/** PlanService over a Map, with the real reconcile/stoppedAt rules. */
 class FakePlanService {
   store = new Map<string, Plan>();
   planSaved$ = new Subject<Plan>();
   planDeleted$ = new Subject<string>();
   completionCountChanged$ = new Subject<{ planId: string; count: number; lastCompletedAt?: number }>();
   private real = new PlanService(null as never);
+  private removed = (this.real as unknown as { removed: RemovedPlanRuns }).removed;
   counts: Record<string, number> = {};
 
   async get(id: string) { const p = this.store.get(id); return p && structuredClone(p); }
   async getAll() { return [...this.store.values()].map(p => structuredClone(p)); }
   async save(plan: Plan, opts: SaveOptions = {}) {
-    const stored = this.store.get(plan.id);
-    if (!opts.restart && stored && this.real.keepCompleted(plan, stored, opts.resetDays ?? [])) {
-      plan.stoppedAt = this.real.stoppedAt(plan);
-    }
+    this.real.reconcile(plan, this.store.get(plan.id), opts);
     plan.updatedAt = Date.now();
     this.store.set(plan.id, structuredClone(plan));
+    if (opts.restart) this.removed.forget(plan.id);
     if (!opts.silent) this.planSaved$.next(plan);
   }
-  async delete(id: string) { this.store.delete(id); this.planDeleted$.next(id); }
+  async delete(id: string) {
+    this.removed.add(id, replacedRuns(this.store.get(id)));
+    this.store.delete(id);
+    this.planDeleted$.next(id);
+  }
   stoppedAt(plan: Plan) { return this.real.stoppedAt(plan); }
   async catalogPlans() { return [fresh({ status: undefined, startedAt: undefined })]; }
   catalogHasAll() { return true; }
@@ -390,6 +395,179 @@ describe('SyncService (offline progress and reconnection)', () => {
       expect(marks(plans.store.get('annual'))![0]).toEqual([true, true]);
       expect(folder.files).toEqual({});
     });
+  });
+
+  describe('a day unmarked by the user (signed in)', () => {
+    /** Unticking a day on the Plans page. */
+    const unmark = async (day: number) => {
+      const p = (await plans.get('annual'))!;
+      const goal = p.goals.find(g => g.day === day)!;
+      goal.completed = false;
+      goal.portions.forEach(x => (x.completed = false));
+      await TestBed.inject(PlanProgressService).saveProgress(p, { resetDays: [day] });
+      await settle();
+    };
+    const full = () => heard(fresh(), [1, 0], [1, 1], [2, 0]);
+    const unmarked = [[false, false], [true, false], [false]];
+
+    beforeEach(() => {
+      plans.store.set('annual', full());
+      remote.server.set('annual', full());
+    });
+
+    it('stays unmarked here and in the cloud', async () => {
+      const sync = openApp();
+      await settle();
+      await unmark(1);
+      expect(marks(plans.store.get('annual'))).toEqual(unmarked);
+      expect(marks(remote.server.get('annual'))).toEqual(unmarked);
+      await sync.syncNow();
+      await settle();
+      expect(marks(plans.store.get('annual'))).toEqual(unmarked);
+      expect(marks(remote.server.get('annual'))).toEqual(unmarked);
+      expect(sync.unsyncedPlanIds()).toEqual([]);
+    });
+
+    it('unmarked offline, it is still unmarked after reconnecting', async () => {
+      openApp();
+      await settle();
+      remote.goOffline();
+      await unmark(1);
+      remote.loseQueue();
+      remote.goOnline();
+      const sync = openApp();
+      await sync.syncNow();
+      await settle();
+      expect(marks(plans.store.get('annual'))).toEqual(unmarked);
+      expect(marks(remote.server.get('annual'))).toEqual(unmarked);
+    });
+
+    it('reaches another device, and a chapter heard after it counts', async () => {
+      openApp();
+      await settle();
+      await unmark(1);
+      await hear(1, 1);
+      const expected = [[false, true], [true, false], [false]];
+      expect(marks(remote.server.get('annual'))).toEqual(expected);
+      // The other device still has every mark, and something of its own.
+      plans.store.set('annual', heard(full(), [3, 0]));
+      const other = openApp();
+      await other.syncNow();
+      await settle();
+      expect(marks(plans.store.get('annual'))).toEqual([[false, true], [true, false], [true]]);
+      expect(marks(remote.server.get('annual'))).toEqual([[false, true], [true, false], [true]]);
+    });
+
+    it('a chapter heard in the car before the day was unmarked does not come back', async () => {
+      openApp();
+      await settle();
+      const at = Date.now() - 60_000;
+      await unmark(1);
+      await TestBed.inject(PlanProgressService).heardInCar({ planId: 'annual', day: 1, bookIdx: MK, chapter: 1, at });
+      expect(marks(plans.store.get('annual'))![0]).toEqual([false, false]);
+    });
+  });
+
+  describe('a plan started over on another device', () => {
+    const NEW = '2026-12-22T09:00:00.000Z';
+    // With `replaces` (4.0.3 on) and without it (older versions).
+    for (const replaces of [[Date.parse(START)], undefined]) {
+      const restarted = () => heard(fresh({ startedAt: NEW, ...(replaces ? { replaces } : {}) }), [1, 0]);
+      const only = [[true, false], [false, false], [false]];
+
+      it(`the old marks here neither stay nor go back up (${replaces ? 'known' : 'older app'})`, async () => {
+        plans.store.set('annual', heard(fresh(), [1, 0], [1, 1], [2, 0]));
+        remote.server.set('annual', restarted());
+        const sync = openApp();
+        await settle();
+        await sync.syncNow();
+        await settle();
+        expect(plans.store.get('annual')!.startedAt).toBe(NEW);
+        expect(marks(plans.store.get('annual'))).toEqual(only);
+        expect(marks(remote.server.get('annual'))).toEqual(only);
+      });
+
+      it(`saving the old copy here before syncing doesn't bring them back (${replaces ? 'known' : 'older app'})`, async () => {
+        openApp();
+        await settle();
+        remote.server.set('annual', restarted());
+        await hear(2, 1); // pushPlan, with this device still in the old run
+        expect(marks(plans.store.get('annual'))).toEqual(only);
+        expect(marks(remote.server.get('annual'))).toEqual(only);
+        // A page still holding the old copy saves it.
+        await plans.save(heard(fresh(), [1, 0], [1, 1], [2, 0]));
+        await settle();
+        expect(marks(plans.store.get('annual'))).toEqual(only);
+        expect(marks(remote.server.get('annual'))).toEqual(only);
+      });
+    }
+  });
+
+  describe('a plan started before signing in, with progress already in the cloud', () => {
+    const NEW = '2026-12-22T09:00:00.000Z';
+    const joined = [[true, true], [true, false], [true]];
+    beforeEach(() => {
+      plans.store.clear();
+      user$.next(null);
+      remote.server.set('annual', heard(fresh(), [1, 0], [1, 1], [2, 0]));
+    });
+
+    it('the progress in the cloud is kept, with what was heard on the new phone', async () => {
+      const sync = openApp();
+      const page = fresh({ startedAt: NEW }); // the object the Plans page keeps
+      await plans.save(page, { restart: true });
+      await hear(3, 0);
+      user$.next({ uid: UID });
+      await settle();
+      await sync.syncNow();
+      await settle();
+      expect(plans.store.get('annual')!.startedAt).toBe(START);
+      expect(marks(plans.store.get('annual'))).toEqual(joined);
+      expect(marks(remote.server.get('annual'))).toEqual(joined);
+      await plans.save(page);
+      await settle();
+      expect(plans.store.get('annual')!.startedAt).toBe(START);
+      expect(marks(remote.server.get('annual'))).toEqual(joined);
+    });
+
+    it('the same when it was started in the car', async () => {
+      const sync = openApp();
+      await TestBed.inject(PlanProgressService).heardInCar(
+        { planId: 'annual', day: 3, bookIdx: MK, chapter: 5, at: Date.parse(NEW) });
+      user$.next({ uid: UID });
+      await settle();
+      await sync.syncNow();
+      await settle();
+      expect(marks(plans.store.get('annual'))).toEqual(joined);
+      expect(marks(remote.server.get('annual'))).toEqual(joined);
+    });
+
+    it('a finished plan in the cloud is a run that ended: the new one starts from nothing', async () => {
+      remote.server.set('annual', heard(fresh({ status: 'completed' }), [1, 0], [1, 1], [2, 0], [2, 1], [3, 0]));
+      const sync = openApp();
+      await plans.save(fresh({ startedAt: NEW }), { restart: true });
+      user$.next({ uid: UID });
+      await settle();
+      await sync.syncNow();
+      expect(marks(plans.store.get('annual'))).toEqual([[false, false], [false, false], [false]]);
+    });
+  });
+
+  it('removed and started again offline: the run left in the cloud does not come back', async () => {
+    remote.server.set('annual', heard(fresh(), [1, 0], [1, 1], [2, 0]));
+    openApp();
+    await settle();
+    remote.goOffline();
+    await plans.delete('annual');
+    await plans.save(fresh({ startedAt: '2026-12-22T09:00:00.000Z' }), { restart: true });
+    remote.loseQueue();
+    remote.goOnline();
+    const sync = openApp();
+    await sync.syncNow();
+    await settle();
+    const nothing = [[false, false], [false, false], [false]];
+    expect(marks(plans.store.get('annual'))).toEqual(nothing);
+    expect(marks(remote.server.get('annual'))).toEqual(nothing);
   });
 
   it('signed out: nothing is sent and nothing is marked pending', async () => {

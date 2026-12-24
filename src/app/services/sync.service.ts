@@ -30,8 +30,11 @@ const SYNC_DEBOUNCE_MS = 500;
 //
 // Merge policy (utils/plan-merge.ts): per plan, every chapter heard on either
 // side stays heard, so the most advanced progress is the one kept on both the
-// device and the cloud; a plan restarted on one side is the newer run and
-// wins whole. Before each write the cloud copy is read and merged too, so a
+// device and the cloud; a day unmarked by the user stays unmarked; a plan
+// restarted on one side is the newer run and wins whole, unless it was started
+// on a device that didn't know the cloud's run (then both are joined). What is
+// saved here goes through PlanService.save, which applies the same rules
+// against the copy stored by then. Before each write the cloud copy is read and merged too, so a
 // device that was left with an old copy can't put the cloud back. Completion
 // counts only ever increase, so those take max(local, remote).
 @Injectable({ providedIn: 'root' })

@@ -114,4 +114,32 @@ describe('mergePlans (most advanced progress wins)', () => {
     expect(m.plan.goals[0].portions[0]).toEqual({ bookIdx: MK, chapter: 99 });
     expect(marks(m.plan)[1]).toEqual([true, true]);
   });
+
+  it('a day unmarked on one side is not marked again by the other, whichever side it is', () => {
+    const before = heard(fresh(), [1, 0], [1, 1], [2, 0]);
+    const reset = heard(fresh(), [2, 0]);
+    reset.goals[0].resetAt = 5;
+    for (const [m, mine] of [[mergePlans(reset, before), true], [mergePlans(before, reset), false]] as const) {
+      expect(marks(m.plan)).toEqual([[false, false], [true, false], [false]]);
+      expect(m.plan.goals[0].resetAt).toBe(5);
+      expect(m.localChanged).toBe(!mine);
+      expect(m.remoteChanged).toBe(mine);
+    }
+  });
+
+  it('a day unmarked in a plan finished on the other side leaves it under way', () => {
+    const all: [number, number][] = [[1, 0], [1, 1], [2, 0], [2, 1], [3, 0]];
+    const reset = heard(fresh(), ...all.slice(2));
+    reset.goals[0].resetAt = 5;
+    const m = mergePlans(reset, heard(fresh({ status: 'completed' }), ...all));
+    expect(m.plan.status).toBe('started');
+  });
+
+  it('a run started without knowing the older one joins it', () => {
+    const local = heard(fresh({ startedAt: '2026-12-20T08:00:00.000Z', replaces: [] }), [3, 0]);
+    const m = mergePlans(local, heard(fresh(), [1, 0]));
+    expect(marks(m.plan)).toEqual([[true, false], [false, false], [true]]);
+    expect(m.plan.startedAt).toBe(START);
+    expect(m.plan.replaces).toBeUndefined();
+  });
 });

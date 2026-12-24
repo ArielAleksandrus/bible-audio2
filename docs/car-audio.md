@@ -6,7 +6,7 @@ Este documento descreve a integração nativa do **Bíblia Narrada** com **Andro
 
 O catálogo exibido no carro é sincronizado automaticamente pelo serviço Angular `CarCatalogSyncService` (`src/app/services/car-catalog-sync.service.ts`) para o arquivo `car-catalog.json` no armazenamento privado do app (`Directory.Data` no Android e `Directory.LibraryNoCloud` no iOS).
 
-- Reflete o idioma, a versão, o narrador, o formato de áudio (`.mp3`/`.m4a`) e o último capítulo ouvido (guardado em `localStorage`, para o **Continuar** não sumir ao reabrir o app) e os textos da tela do carro no idioma da Bíblia em uso (`src/app/data/car-labels.ts`).
+- Reflete o idioma, a versão, o narrador, o formato de áudio (`.mp3`/`.m4a`), o último capítulo aberto no app (reserva do **Continuar**, ver abaixo) e os textos da tela do carro no idioma da Bíblia em uso (`src/app/data/car-labels.ts`).
 - Se o app ainda não tiver gravado `car-catalog.json`, tanto Android Auto quanto CarPlay usam um catálogo embutido com todos os 66 livros (OTB em português).
 - A reprodução resolve **primeiro arquivos baixados offline** em `audios/` e faz fallback para a CDN R2.
 
@@ -16,7 +16,25 @@ O catálogo exibido no carro é sincronizado automaticamente pelo serviço Angul
 - O capítulo de plano ouvido até o fim no carro vira um arquivo em `car-heard/`, escrito pela parte nativa, porque o app pode estar fechado e sem internet (Android: `BibleCarCatalog.writeHeard`, gravado em `.tmp`, sincronizado no disco e renomeado; iOS: `CarPlayBibleCatalog.writeHeard`, escrita `.atomic`). O nome começa pela hora em ms, então o app lê na ordem em que foi ouvido.
 - O app o marca no plano ao abrir, ao voltar para a tela e logo depois de cada capítulo de plano que termina com ele aberto (`CarCatalogSyncService.collectHeard` → `drainCarHeard` em `src/app/utils/car-heard-drain.ts` → `PlanProgressService.heardInCar`), começando o plano se preciso. Até lá o carro já mostra o capítulo como ouvido.
 - Um arquivo só é apagado depois que o capítulo foi salvo no plano e o catálogo do carro foi regravado. Se não der para salvar agora (erro no armazenamento, planos não carregados), o arquivo fica para a próxima vez: nada ouvido no carro se perde. Ler o mesmo arquivo duas vezes não muda nada (capítulo ouvido continua ouvido). Pedido enquanto já está lendo, ele lê de novo logo em seguida.
-- O plano salvo entra na fila de sincronização (`SyncService`): sem internet fica no aparelho e vai para a nuvem quando a conexão volta, juntando com o que outro aparelho tiver ouvido (o progresso mais avançado vence).
+- O plano salvo entra na fila de sincronização (`SyncService`): sem internet fica no aparelho e vai para a nuvem quando a conexão volta, juntando com o que outro aparelho tiver ouvido (o progresso mais avançado vence). Exceções: um dia desmarcado continua desmarcado (`resetAt`), um plano recomeçado substitui o anterior, e um plano iniciado sem conhecer o da nuvem (aparelho novo, antes do login; também no carro) se junta a ele (`replaces`). Regras em `src/app/utils/plan-merge.ts`.
+
+### "Continuar" e botão de play
+
+O último capítulo ouvido fica gravado no aparelho com o plano e o dia (quando veio de um plano) e a posição. São dois arquivos, um por quem escreve, e vale o de `at` mais recente:
+
+| Arquivo | Quem grava | Quando |
+|---|---|---|
+| `car-last.json` | a parte nativa, no carro (`BibleCarMediaService.saveLast`, `CarPlayPlaybackManager.saveLast`) | ao começar o capítulo, a cada 10 s, ao pausar e antes de o player ser fechado |
+| `car-last-app.json` | o app, no celular (`CarLastTracker` em `src/app/utils/car-last.ts`) | 1 s depois de o capítulo começar, a cada 10 s e ao pausar |
+
+- `BibleCarCatalog.buildRecentQueue` e `CarPlayBibleCatalog.resumeQueue` remontam a fila com isso, sem o app aberto e sem internet: a do plano, a partir daquele capítulo e no mesmo ponto, então o que se ouve conta no plano; ou a do livro.
+- Se aquele capítulo do plano já foi ouvido até o fim (no carro, no celular ou em outro aparelho), continua no primeiro que falta. Se o plano não existe mais, continua no livro.
+- É o que tocam o **Continuar** da aba Início e o botão de play sem nada na fila (Android Auto: `onPlaybackResumption`; CarPlay: `carConnected`/`resumeLast`). O dia do plano em que se parou também volta no mesmo ponto pela aba Planos.
+- No iPhone, com o app fechado, é o iOS que decide a que app entrega o botão de play; o app responde a ele a partir do momento em que o CarPlay o abre.
+
+### Capítulo que não dá para tocar
+
+Sem internet, um capítulo não baixado é pulado e não conta como ouvido no plano. No Android quem pula é o plugin, um por um, até 3 seguidos. No CarPlay (`chapterFailed`), sem conexão vai direto ao próximo capítulo **baixado** da fila; se não houver nenhum, para, e o botão de play tenta de novo.
 
 ## 2. Android Auto
 
@@ -27,8 +45,6 @@ O catálogo exibido no carro é sincronizado automaticamente pelo serviço Angul
 ### Um player só, no celular e no carro
 
 `BibleCarMediaService` não toca nada por conta própria. O capítulo escolhido no carro entra na fila do plugin de playlist (`PlaylistManager`), a mesma que o app usa, com ids `car:{livro}:{capítulo}`; o `NativeAudioEngine` reconhece esses ids e mostra o livro no player do app. O player do plugin só existe enquanto o `MediaService` dele está de pé, então a sessão do carro é reapontada quando ele nasce e antes de ser liberado (`PlaylistManager.playerObserver`, acrescentado por `scripts/patch-playlist-plugin.mjs`). A notificação é só a do plugin.
-
-Limite conhecido: com o app fechado, o que é ouvido no carro não atualiza o **Continuar**.
 
 ### Correção do bug do botão de pausa no Android Auto
 
