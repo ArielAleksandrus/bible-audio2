@@ -9,11 +9,14 @@ import { Track } from '../models/track';
  * - NativeAudioEngine: the OS media player via @dwbn/capacitor-plugin-playlist
  *   (Android Media3 foreground service / iOS AVQueuePlayer).
  */
+/** What was chosen on the car's screen: a book, or a reading plan from one of its days on. */
+export type CarQueue = { bookIdx: number } | { planId: string; startDay: number };
+
 /**
- * Rebuilds, as app tracks, the queue of a chapter chosen on the car's screen:
- * the whole book, in order. Undefined when it can't be told (yet).
+ * Rebuilds, as app tracks, the queue the car made: the whole book, or the
+ * plan's days, in order. Undefined when it can't be told (yet).
  */
-export type CarQueueResolver = (bookIdx: number) => Promise<Track[] | undefined>;
+export type CarQueueResolver = (queue: CarQueue) => Promise<Track[] | undefined>;
 
 export interface AudioEngine {
   readonly currentTrack$: BehaviorSubject<Track | null>;

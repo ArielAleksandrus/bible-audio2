@@ -11,8 +11,13 @@ final class CarPlayPlaybackManager {
     static let shared = CarPlayPlaybackManager()
 
     private var player: AVPlayer?
-    private var currentBook: CarPlayBibleCatalog.Book?
-    private var currentChapter: Int = 1
+    private var items: [CarPlayBibleCatalog.QueueItem] = []
+    private var index = 0
+    private var currentItem: CarPlayBibleCatalog.QueueItem? {
+        items.indices.contains(index) ? items[index] : nil
+    }
+    /// A plan's chapter was heard to its end: the lists on screen are out of date.
+    var onPlanProgress: (() -> Void)?
     private var currentCatalog: CarPlayBibleCatalog?
     private var endObserver: NSObjectProtocol?
     private var timeObserver: Any?
@@ -59,7 +64,8 @@ final class CarPlayPlaybackManager {
         removeObservers(from: player)
         player.replaceCurrentItem(with: nil)
         self.player = nil
-        currentBook = nil
+        items = []
+        index = 0
         currentCatalog = nil
         wasPlayingWhenInterrupted = false
         for entry in commandTargets {
@@ -91,12 +97,12 @@ final class CarPlayPlaybackManager {
     private var isPlaying = false
 
     var isActive: Bool {
-        player != nil && currentBook != nil
+        player != nil && currentItem != nil
     }
 
-    func play(book: CarPlayBibleCatalog.Book, chapter: Int, catalog: CarPlayBibleCatalog) {
-        guard chapter >= 1, chapter <= book.chapters,
-              let url = catalog.audioURL(for: book, chapter: chapter) else {
+    func play(items: [CarPlayBibleCatalog.QueueItem], startIndex: Int, catalog: CarPlayBibleCatalog) {
+        guard items.indices.contains(startIndex),
+              let url = catalog.audioURL(for: items[startIndex].book, chapter: items[startIndex].chapter) else {
             return
         }
 
@@ -104,8 +110,8 @@ final class CarPlayPlaybackManager {
         configureAudioSession()
         registerRemoteCommandsIfNeeded()
 
-        currentBook = book
-        currentChapter = chapter
+        self.items = items
+        index = startIndex
         currentCatalog = catalog
 
         let item = AVPlayerItem(url: url)
@@ -149,13 +155,16 @@ final class CarPlayPlaybackManager {
     }
 
     func nextChapter() {
-        guard let book = currentBook, let catalog = currentCatalog,
-              currentChapter < book.chapters else { return }
-        play(book: book, chapter: currentChapter + 1, catalog: catalog)
+        guard let catalog = currentCatalog, index + 1 < items.count else { return }
+        play(items: items, startIndex: index + 1, catalog: catalog)
     }
 
     private func chapterEnded() {
-        guard let book = currentBook, currentChapter < book.chapters else {
+        if let ended = currentItem, ended.plan != nil {
+            currentCatalog?.writeHeard(ended)
+            onPlanProgress?()
+        }
+        guard index + 1 < items.count else {
             isPlaying = false
             updateNowPlaying(isPlaying: false)
             return
@@ -164,9 +173,8 @@ final class CarPlayPlaybackManager {
     }
 
     func previousChapter() {
-        guard let book = currentBook, let catalog = currentCatalog,
-              currentChapter > 1 else { return }
-        play(book: book, chapter: currentChapter - 1, catalog: catalog)
+        guard let catalog = currentCatalog, index > 0 else { return }
+        play(items: items, startIndex: index - 1, catalog: catalog)
     }
 
     private func configureAudioSession() {
@@ -260,19 +268,19 @@ final class CarPlayPlaybackManager {
     }
 
     private func updateNowPlaying(isPlaying: Bool) {
-        guard let book = currentBook else { return }
+        guard let current = currentItem else { return }
         var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
-        info[MPMediaItemPropertyTitle] = "\(book.name) \(currentChapter)"
+        info[MPMediaItemPropertyTitle] = "\(current.book.name) \(current.chapter)"
         info[MPMediaItemPropertyArtist] = CarPlayBibleCatalog.artistName
-        info[MPMediaItemPropertyAlbumTitle] = book.name
+        info[MPMediaItemPropertyAlbumTitle] = current.plan?.title ?? current.book.name
         info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
 
-        if let currentItem = player?.currentItem {
-            let elapsed = CMTimeGetSeconds(currentItem.currentTime())
+        if let playerItem = player?.currentItem {
+            let elapsed = CMTimeGetSeconds(playerItem.currentTime())
             if elapsed.isFinite && elapsed >= 0 {
                 info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
             }
-            let duration = CMTimeGetSeconds(currentItem.duration)
+            let duration = CMTimeGetSeconds(playerItem.duration)
             if duration.isFinite && duration > 0 {
                 info[MPMediaItemPropertyPlaybackDuration] = duration
             }
@@ -281,7 +289,7 @@ final class CarPlayPlaybackManager {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
 
         let center = MPRemoteCommandCenter.shared()
-        center.nextTrackCommand.isEnabled = currentChapter < book.chapters
-        center.previousTrackCommand.isEnabled = currentChapter > 1
+        center.nextTrackCommand.isEnabled = index + 1 < items.count
+        center.previousTrackCommand.isEnabled = index > 0
     }
 }

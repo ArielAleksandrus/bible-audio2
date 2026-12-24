@@ -43,8 +43,10 @@ public class BibleCarCatalogTest {
     public void rootAndBookBrowseHierarchyReturnsExpectedItems() {
         BibleCarCatalog catalog = BibleCarCatalog.defaultCatalog(null);
         List<MediaItem> rootChildren = catalog.getChildren(BibleCarCatalog.ROOT_ID);
-        assertEquals(3, rootChildren.size()); // Salmos, Antigo Testamento, Novo Testamento
-        assertEquals(BibleCarCatalog.PSALMS_ID, rootChildren.get(0).mediaId);
+        assertEquals(3, rootChildren.size()); // Início, Antigo Testamento, Novo Testamento
+        assertEquals(BibleCarCatalog.PSALMS_ID,
+                catalog.getChildren(BibleCarCatalog.HOME_ID).get(0).mediaId);
+        assertEquals(BibleCarCatalog.HOME_ID, rootChildren.get(0).mediaId);
         assertEquals(BibleCarCatalog.OT_ID, rootChildren.get(1).mediaId);
         assertEquals(BibleCarCatalog.NT_ID, rootChildren.get(2).mediaId);
 
@@ -107,7 +109,7 @@ public class BibleCarCatalogTest {
                 + "\"labels\":{\"oldTestament\":\"Old Testament\",\"books\":\"{n} books\"},"
                 + "\"books\":[{\"index\":0,\"iso\":\"GEN\",\"abbrev\":\"Gn\",\"name\":\"Genesis\",\"chapters\":50}]}", null);
         assertNotNull(catalog);
-        MediaItem ot = catalog.getChildren(BibleCarCatalog.ROOT_ID).get(0);
+        MediaItem ot = catalog.getChildren(BibleCarCatalog.ROOT_ID).get(1);
         assertEquals("Old Testament", ot.mediaMetadata.title);
         assertEquals("1 books", ot.mediaMetadata.subtitle);
     }
@@ -146,6 +148,76 @@ public class BibleCarCatalogTest {
         assertNotNull(foundLocal);
         assertEquals(localFile.getAbsolutePath(), foundLocal.getAbsolutePath());
         assertEquals("https://example.com/audios/pt/ARA/PSA/PSA%2024.mp3", catalog.buildCdnUrl("PSA", 24));
+    }
+
+    private static final String PLANS_JSON = "{\"version\":\"otb\",\"books\":["
+            + "{\"index\":0,\"iso\":\"GEN\",\"abbrev\":\"Gn\",\"name\":\"Gênesis\",\"chapters\":50},"
+            + "{\"index\":18,\"iso\":\"PSA\",\"abbrev\":\"Sl\",\"name\":\"Salmos\",\"chapters\":150}],"
+            + "\"plans\":[{\"id\":\"a-7\",\"title\":\"Meu plano\",\"started\":true,\"days\":["
+            + "{\"day\":1,\"portions\":[[0,1,1],[18,23,1]]},"
+            + "{\"day\":2,\"portions\":[[0,2,1],[18,24,0]]},"
+            + "{\"day\":3,\"portions\":[[0,3,0],[40,1,0]]}]},"
+            + "{\"id\":\"b\",\"title\":\"Outro\",\"started\":false,\"days\":[{\"day\":1,\"portions\":[[0,1,0]]}]}]}";
+
+    @Test
+    public void plansAreTheFirstOfAtMostFourTabs() {
+        BibleCarCatalog catalog = BibleCarCatalog.parseJson(PLANS_JSON, null);
+        assertNotNull(catalog);
+        List<MediaItem> tabs = catalog.getChildren(BibleCarCatalog.ROOT_ID);
+        assertEquals(4, tabs.size());
+        assertEquals(BibleCarCatalog.PLANS_ID, tabs.get(0).mediaId);
+        assertEquals("Planos", tabs.get(0).mediaMetadata.title);
+
+        List<MediaItem> plans = catalog.getChildren(BibleCarCatalog.PLANS_ID);
+        assertEquals("Meu plano", plans.get(0).mediaMetadata.title);
+        assertEquals("Dia 2 de 3", plans.get(0).mediaMetadata.subtitle);
+        assertEquals("1 dias", plans.get(1).mediaMetadata.subtitle);
+
+        List<MediaItem> days = catalog.getChildren("plan:a-7");
+        assertEquals("Continuar: Dia 2", days.get(0).mediaMetadata.title);
+        assertEquals("Gênesis 2, Salmos 24", days.get(0).mediaMetadata.subtitle.toString());
+        assertEquals("✓ Dia 1", days.get(1).mediaMetadata.title);
+        assertEquals(4, days.size());
+        // A plan not started has nothing to continue.
+        assertEquals("Dia 1", catalog.getChildren("plan:b").get(0).mediaMetadata.title);
+    }
+
+    @Test
+    public void aPlanDayPlaysFromWhatIsLeftAndGoesOnToTheNextDays() {
+        BibleCarCatalog catalog = BibleCarCatalog.parseJson(PLANS_JSON, null);
+        assertNotNull(catalog);
+        BibleCarCatalog.ChapterPlaybackQueue queue = catalog.buildQueueForMediaId("planday:2:a-7");
+        assertNotNull(queue);
+        // Day 3's second chapter has no book in this voice, and stays out.
+        assertEquals(3, queue.items.size());
+        assertEquals(1, queue.startIndex);
+        assertEquals("planitem:2:2:1:a-7", queue.items.get(1).mediaId);
+        assertEquals("Salmos 24", queue.items.get(1).mediaMetadata.title);
+        assertEquals("planitem:2:3:0:a-7", queue.items.get(2).mediaId);
+        // Heard already: from its beginning.
+        assertEquals(0, catalog.buildQueueForMediaId("planday:1:a-7").startIndex);
+        assertEquals(null, catalog.buildQueueForMediaId("planday:9:a-7"));
+    }
+
+    @Test
+    public void whatIsHeardInTheCarShowsBeforeTheAppMarksIt() throws Exception {
+        File root = tempFolder.newFolder("plans");
+        BibleCarCatalog catalog = BibleCarCatalog.parseJson(PLANS_JSON, root);
+        assertNotNull(catalog);
+        assertEquals("a-7", catalog.writeHeard("2:2:1:a-7", 1000L));
+        assertEquals("b", catalog.writeHeard("1:1:0:b", 2000L));
+        assertEquals(null, catalog.writeHeard("1:8:0:b", 3000L));
+        String[] written = new File(root, BibleCarCatalog.HEARD_DIR_NAME).list();
+        assertEquals(2, written.length);
+        // Only finished files, named by the time heard, for the app to read in order.
+        java.util.Arrays.sort(written);
+        assertEquals("1000-2-1.json", written[0]);
+        assertEquals("2000-1-0.json", written[1]);
+
+        BibleCarCatalog after = BibleCarCatalog.parseJson(PLANS_JSON, root);
+        assertNotNull(after);
+        assertEquals("Dia 3 de 3", after.getChildren(BibleCarCatalog.PLANS_ID).get(0).mediaMetadata.subtitle);
+        assertEquals("✓ Dia 1", after.getChildren("plan:b").get(0).mediaMetadata.title);
     }
 
     @Test

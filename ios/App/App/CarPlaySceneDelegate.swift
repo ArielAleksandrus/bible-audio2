@@ -3,12 +3,15 @@ import UIKit
 
 /// CarPlay Audio entry point (`CPTemplateApplicationSceneDelegate`).
 ///
-/// Presents a `CPTabBarTemplate` with quick access (Continuar, Baixados, Salmos),
+/// Presents a `CPTabBarTemplate` with the reading plans, quick access (Continuar, Baixados, Salmos),
 /// Antigo Testamento, and Novo Testamento. Selecting a chapter starts playback
 /// through `CarPlayPlaybackManager` and opens `CPNowPlayingTemplate.shared`.
 @MainActor
 final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     private var interfaceController: CPInterfaceController?
+    private var plansTab: CPListTemplate?
+    /// The open plan's days, to show a chapter as soon as it is heard.
+    private var openPlan: (id: String, template: CPListTemplate)?
 
     nonisolated func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
@@ -16,6 +19,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     ) {
         Task { @MainActor in
             self.interfaceController = interfaceController
+            CarPlayPlaybackManager.shared.onPlanProgress = { [weak self] in self?.refreshPlans() }
             let root = self.buildRootTabBar()
             try? await interfaceController.setRootTemplate(root, animated: false)
         }
@@ -27,6 +31,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     ) {
         Task { @MainActor in
             self.interfaceController = nil
+            self.plansTab = nil
+            self.openPlan = nil
+            CarPlayPlaybackManager.shared.onPlanProgress = nil
         }
     }
 
@@ -53,7 +60,89 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         ntTab.tabTitle = catalog.labels.newShort
         ntTab.tabImage = UIImage(systemName: "books.vertical.fill")
 
-        return CPTabBarTemplate(templates: [homeTab, otTab, ntTab])
+        // An audio app may have four tabs at most.
+        guard !catalog.plans.isEmpty else {
+            return CPTabBarTemplate(templates: [homeTab, otTab, ntTab])
+        }
+        let plans = CPListTemplate(title: catalog.labels.plans, sections: planSections(catalog: catalog))
+        plans.tabTitle = catalog.labels.plans
+        plans.tabImage = UIImage(systemName: "calendar")
+        plansTab = plans
+        return CPTabBarTemplate(templates: [plans, homeTab, otTab, ntTab])
+    }
+
+    private func planSections(catalog: CarPlayBibleCatalog) -> [CPListSection] {
+        let items = catalog.plans.map { plan -> CPListItem in
+            let detail: String
+            if plan.started, let current = plan.currentDay {
+                detail = catalog.labels.dayOfTotal(current.day, plan.days.count)
+            } else {
+                detail = catalog.labels.dayCount(plan.days.count)
+            }
+            let item = CPListItem(text: plan.title, detailText: detail)
+            let planId = plan.id
+            item.handler = { [weak self] _, completion in
+                Task { @MainActor in
+                    self?.pushDays(planId: planId)
+                    completion()
+                }
+            }
+            return item
+        }
+        return [CPListSection(items: items)]
+    }
+
+    private func pushDays(planId: String) {
+        let catalog = CarPlayBibleCatalog.load()
+        guard let plan = catalog.plans.first(where: { $0.id == planId }) else { return }
+        let template = CPListTemplate(title: plan.title, sections: daySections(of: plan, catalog: catalog))
+        openPlan = (id: planId, template: template)
+        interfaceController?.pushTemplate(template, animated: true, completion: nil)
+    }
+
+    /// The day the listener is on, ready to play, and then every day of the plan.
+    private func daySections(of plan: CarPlayBibleCatalog.ReadingPlan, catalog: CarPlayBibleCatalog) -> [CPListSection] {
+        func dayItem(_ day: CarPlayBibleCatalog.PlanDay, title: String) -> CPListItem {
+            let item = CPListItem(text: title, detailText: catalog.chapterNames(of: day))
+            let planId = plan.id
+            let dayNumber = day.day
+            item.handler = { [weak self] _, completion in
+                Task { @MainActor in
+                    self?.startPlan(planId: planId, day: dayNumber)
+                    completion()
+                }
+            }
+            return item
+        }
+        var sections: [CPListSection] = []
+        if plan.started, let current = plan.currentDay {
+            let item = dayItem(current, title: catalog.labels.dayName(current.day))
+            sections.append(CPListSection(items: [item], header: catalog.labels.resume, sectionIndexTitle: nil))
+        }
+        let items = plan.days.map { day in
+            dayItem(day, title: (day.isHeard ? "✓ " : "") + catalog.labels.dayName(day.day))
+        }
+        sections.append(CPListSection(items: items, header: catalog.labels.dayCount(plan.days.count), sectionIndexTitle: nil))
+        return sections
+    }
+
+    private func startPlan(planId: String, day: Int) {
+        // Read again: what was heard since the list was built changes where the day starts.
+        let catalog = CarPlayBibleCatalog.load()
+        guard let plan = catalog.plans.first(where: { $0.id == planId }),
+              let chosen = plan.days.first(where: { $0.day == day }) else { return }
+        let queue = catalog.queue(for: plan, day: chosen)
+        guard !queue.items.isEmpty else { return }
+        CarPlayPlaybackManager.shared.play(items: queue.items, startIndex: queue.start, catalog: catalog)
+        showNowPlaying()
+    }
+
+    private func refreshPlans() {
+        let catalog = CarPlayBibleCatalog.load()
+        plansTab?.updateSections(planSections(catalog: catalog))
+        if let openPlan, let plan = catalog.plans.first(where: { $0.id == openPlan.id }) {
+            openPlan.template.updateSections(daySections(of: plan, catalog: catalog))
+        }
     }
 
     private func buildHomeTemplate(catalog: CarPlayBibleCatalog) -> CPListTemplate {
@@ -140,7 +229,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     private func startPlayback(book: CarPlayBibleCatalog.Book, chapter: Int, catalog: CarPlayBibleCatalog) {
-        CarPlayPlaybackManager.shared.play(book: book, chapter: chapter, catalog: catalog)
+        let queue = catalog.queue(for: book, chapter: chapter)
+        CarPlayPlaybackManager.shared.play(items: queue.items, startIndex: queue.start, catalog: catalog)
+        showNowPlaying()
+    }
+
+    private func showNowPlaying() {
         // CarPlay raises an exception when a template already on screen is pushed again.
         guard let interfaceController,
               !interfaceController.templates.contains(where: { $0 === CPNowPlayingTemplate.shared }) else { return }
