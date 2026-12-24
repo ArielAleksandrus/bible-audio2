@@ -2,7 +2,8 @@ import { Injectable } from '@angular/core';
 import { Subject } from 'rxjs';
 import { dbPromise } from '../storage/my-db';
 import { Plan } from '../models/plan';
-import { progressScore } from '../utils/plan-merge';
+import { compareRuns, joinMarks, progressScore, replacedRuns } from '../utils/plan-merge';
+import { RemovedPlanRuns } from '../utils/removed-plan-runs';
 import { HttpClient } from '@angular/common/http';
 import { SamplePlan } from '../data/my-plans';
 
@@ -28,6 +29,8 @@ export class PlanService {
   planSaved$ = new Subject<Plan>();
   planDeleted$ = new Subject<string>();
   completionCountChanged$ = new Subject<{ planId: string; count: number; lastCompletedAt?: number }>();
+
+  private readonly removed = new RemovedPlanRuns();
 
   constructor(private http: HttpClient) {}
 
@@ -106,7 +109,8 @@ export class PlanService {
    * A chapter already marked as heard never goes back to unheard here, even
    * when the plan being saved is an older copy (a page's, or a sync merge
    * that read it before the last chapter ended): its marks are kept. Only
-   * resetting a day (`resetDays`) or restarting the plan (`restart`) unmarks.
+   * resetting a day (`resetDays`) or restarting the plan (`restart`) unmarks,
+   * here or on another device (see reconcile()).
    *
    * The read of the stored copy and the write happen in one IndexedDB
    * transaction: two saves close together (a chapter ending while a sync
@@ -115,36 +119,51 @@ export class PlanService {
   async save(plan: Plan, opts: SaveOptions = {}): Promise<void> {
     const db = await dbPromise;
     const tx = db.transaction('plans', 'readwrite');
-    if (!opts.restart) {
-      const stored: Plan | undefined = await tx.store.get(plan.id);
-      if (stored && this.keepCompleted(plan, stored, opts.resetDays ?? [])) {
-        plan.stoppedAt = this.stoppedAt(plan);
-        plan.daysRemaining = plan.days + 1 - plan.stoppedAt.day;
-      }
-    }
+    this.reconcile(plan, await tx.store.get(plan.id), opts);
     plan.updatedAt = Date.now();
     await tx.store.put(plan);
     await tx.done;
+    if (opts.restart) this.removed.forget(plan.id);
     if (!opts.silent) this.planSaved$.next(plan);
   }
 
-  /** Copies onto `plan` the chapters `stored` has marked, except in the days being reset. Returns whether any was restored. */
-  keepCompleted(plan: Plan, stored: Plan, resetDays: number[] = []): boolean {
-    let restored = false;
-    for (const goal of plan.goals) {
-      if (resetDays.includes(goal.day)) continue;
-      const before = stored.goals.find(g => g.day === goal.day);
-      if (!before) continue;
-      goal.portions.forEach((portion, i) => {
-        const old = before.portions[i];
-        if (portion.completed || !old?.completed) return;
-        if (old.bookIdx !== portion.bookIdx || old.chapter !== portion.chapter) return;
-        portion.completed = true;
-        restored = true;
-      });
-      goal.completed = goal.portions.every(p => p.completed);
+  /**
+   * What save() does to `plan` before writing it over `stored`:
+   * - restart: notes which runs it takes the place of, for mergePlans().
+   * - the same run: joins the stored marks, except in the days being reset.
+   * - another run: the merge rules decide. A newer run (restarted on another
+   *   device, brought by a sync) goes in whole, without the old marks; an old
+   *   copy saved over a newer run becomes that newer run.
+   */
+  reconcile(plan: Plan, stored: Plan | undefined, opts: SaveOptions = {}): void {
+    if (opts.restart) {
+      plan.replaces = [...new Set([...this.removed.runs(plan.id), ...replacedRuns(stored)])];
+      for (const goal of plan.goals) delete goal.resetAt;
+      return;
     }
-    return restored;
+    const resetDays = opts.resetDays ?? [];
+    for (const goal of plan.goals) {
+      if (!resetDays.includes(goal.day)) continue;
+      const before = stored?.goals.find(g => g.day === goal.day)?.resetAt ?? 0;
+      // Always later than the last one, even if this device's clock is behind.
+      goal.resetAt = Math.max(Date.now(), before + 1, (goal.resetAt ?? 0) + 1);
+    }
+    if (!stored) return;
+    const runs = compareRuns(plan, stored);
+    if (runs === 'a') return;
+    if (runs === 'b') {
+      Object.assign(plan, structuredClone(stored));
+      return;
+    }
+    if (runs === 'join' && Date.parse(stored.startedAt!) < Date.parse(plan.startedAt!)) {
+      plan.startedAt = stored.startedAt;
+      if (stored.replaces) plan.replaces = stored.replaces;
+      else delete plan.replaces;
+    }
+    if (joinMarks(plan, stored, { joinRuns: runs === 'join', skipDays: resetDays })) {
+      plan.stoppedAt = this.stoppedAt(plan);
+      plan.daysRemaining = plan.days + 1 - plan.stoppedAt.day;
+    }
   }
 
   // Carregar um plano específico
@@ -162,6 +181,8 @@ export class PlanService {
   // Deletar plano
   async delete(id: string): Promise<void> {
     const db = await dbPromise;
+    // Removing a plan is how it is started over: the next start replaces this run.
+    this.removed.add(id, replacedRuns(await db.get('plans', id)));
     await db.delete('plans', id);
     this.planDeleted$.next(id);
   }

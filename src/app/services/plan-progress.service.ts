@@ -78,6 +78,8 @@ export class PlanProgressService {
     if (plan?.status === 'started' || plan?.status === 'late') {
       // Heard before the plan was started over: belongs to the earlier run.
       if (plan.startedAt && at < Date.parse(plan.startedAt)) return true;
+      // Heard before the user unmarked that day.
+      if (at < (plan.goals.find(goal => goal.day === day)?.resetAt ?? 0)) return true;
     } else {
       // The very chapter that finished the plan, already marked by chapterHeard().
       if (plan?.status === 'completed' && at <= (plan.updatedAt ?? 0) + 60_000) return true;
