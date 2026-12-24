@@ -18,9 +18,22 @@ final class CarPlayPlaybackManager {
     }
     /// A plan's chapter was heard to its end: the lists on screen are out of date.
     var onPlanProgress: (() -> Void)?
+    /// "Continue" on the Home tab is out of date.
+    var onLastChanged: (() -> Void)?
     private var currentCatalog: CarPlayBibleCatalog?
     private var endObserver: NSObjectProtocol?
+    private var failureObserver: NSObjectProtocol?
+    private var statusObserver: NSKeyValueObservation?
     private var timeObserver: Any?
+    /// How often the position is saved while playing (CAR_LAST_EVERY_MS in car-last.ts).
+    private static let saveLastEvery: TimeInterval = 10
+    private var lastSavedAt = Date.distantPast
+    private var lastSavedItem = ""
+    /// Where the current chapter must start, until it is loaded and can be moved there.
+    private var startAt: Double = 0
+    /// Chapters in a row that could not be played; as on Android, it gives up after a few.
+    private var failuresInARow = 0
+    private static let maxFailuresInARow = 3
     private var commandTargets: [(command: MPRemoteCommand, target: Any)] = []
     private var wasPlayingWhenInterrupted = false
 
@@ -59,19 +72,54 @@ final class CarPlayPlaybackManager {
 
     /// The user started something on the phone: that player owns the buttons now.
     private func handOverToApp() {
-        guard let player else { return }
+        guard let player else {
+            releaseCommands()
+            return
+        }
+        saveLast()
         player.pause()
         removeObservers(from: player)
         player.replaceCurrentItem(with: nil)
         self.player = nil
         items = []
         index = 0
+        startAt = 0
         currentCatalog = nil
         wasPlayingWhenInterrupted = false
+        isPlaying = false
+        releaseCommands()
+    }
+
+    private func releaseCommands() {
         for entry in commandTargets {
             entry.command.removeTarget(entry.target)
         }
         commandTargets = []
+    }
+
+    /// CarPlay connected: with nothing playing, the car's play button goes on from the last
+    /// chapter heard. Whoever already has something in the player keeps the buttons.
+    func carConnected() {
+        guard !isActive, Self.nothingInAnyPlayer else { return }
+        registerRemoteCommandsIfNeeded()
+    }
+
+    /// CarPlay disconnected without anything played here: the buttons are nobody's again.
+    func carDisconnected() {
+        if !isActive { releaseCommands() }
+    }
+
+    private static var nothingInAnyPlayer: Bool {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo?.isEmpty ?? true
+    }
+
+    /// Goes on from the last chapter heard, in its plan or book, at the same point.
+    @discardableResult
+    func resumeLast() -> Bool {
+        let catalog = CarPlayBibleCatalog.load()
+        guard let queue = catalog.resumeQueue() else { return false }
+        play(queue, catalog: catalog)
+        return true
     }
 
     /// Phone calls and navigation prompts.
@@ -80,6 +128,7 @@ final class CarPlayPlaybackManager {
         switch type {
         case .began:
             wasPlayingWhenInterrupted = isPlaying
+            saveLast()
             isPlaying = false
             updateNowPlaying(isPlaying: false)
         case .ended:
@@ -100,7 +149,17 @@ final class CarPlayPlaybackManager {
         player != nil && currentItem != nil
     }
 
-    func play(items: [CarPlayBibleCatalog.QueueItem], startIndex: Int, catalog: CarPlayBibleCatalog) {
+    func play(_ queue: CarPlayBibleCatalog.Queue, catalog: CarPlayBibleCatalog) {
+        failuresInARow = 0
+        play(items: queue.items, startIndex: queue.start, catalog: catalog, seconds: queue.seconds)
+    }
+
+    private func play(
+        items: [CarPlayBibleCatalog.QueueItem],
+        startIndex: Int,
+        catalog: CarPlayBibleCatalog,
+        seconds: Double = 0
+    ) {
         guard items.indices.contains(startIndex),
               let url = catalog.audioURL(for: items[startIndex].book, chapter: items[startIndex].chapter) else {
             return
@@ -124,21 +183,54 @@ final class CarPlayPlaybackManager {
 
         guard let activePlayer = player else { return }
         attachObservers(to: activePlayer, item: item)
-        activePlayer.play()
+        startAt = seconds
+        // With a point to start from, it plays once loaded and moved there (chapterReady).
+        if seconds <= 0 { activePlayer.play() }
         isPlaying = true
         updateNowPlaying(isPlaying: true)
+        saveLast(seconds: seconds)
     }
 
     func play() {
-        guard isActive else { return }
+        guard isActive else {
+            if Self.nothingInAnyPlayer { resumeLast() }
+            return
+        }
+        if player?.currentItem?.status == .failed, let catalog = currentCatalog {
+            // It could not be played before (no connection): try it again.
+            failuresInARow = 0
+            play(items: items, startIndex: index, catalog: catalog, seconds: position)
+            return
+        }
         configureAudioSession()
         isPlaying = true
-        player?.play()
+        if startAt <= 0 { player?.play() }
         updateNowPlaying(isPlaying: true)
+    }
+
+    /// Moved by hand on the car's or the phone's screen.
+    private func seek(to target: CMTime) {
+        if startAt > 0 {
+            // Still loading: it will start there.
+            startAt = max(0.1, CMTimeGetSeconds(target))
+        } else {
+            player?.seek(to: target)
+        }
+    }
+
+    private func chapterReady() {
+        failuresInARow = 0
+        guard startAt > 0, let player else { return }
+        let target = CMTime(seconds: startAt, preferredTimescale: 600)
+        startAt = 0
+        player.seek(to: target)
+        if isPlaying { player.play() }
+        updateNowPlaying(isPlaying: isPlaying)
     }
 
     func pause() {
         guard isActive else { return }
+        saveLast()
         isPlaying = false
         wasPlayingWhenInterrupted = false
         player?.pause()
@@ -146,8 +238,7 @@ final class CarPlayPlaybackManager {
     }
 
     func togglePlayPause() {
-        guard let player else { return }
-        if player.rate > 0 {
+        if let player, player.rate > 0 {
             pause()
         } else {
             play()
@@ -156,6 +247,7 @@ final class CarPlayPlaybackManager {
 
     func nextChapter() {
         guard let catalog = currentCatalog, index + 1 < items.count else { return }
+        failuresInARow = 0
         play(items: items, startIndex: index + 1, catalog: catalog)
     }
 
@@ -165,6 +257,8 @@ final class CarPlayPlaybackManager {
             onPlanProgress?()
         }
         guard index + 1 < items.count else {
+            // From the beginning next time, not from its last second.
+            saveLast(seconds: 0)
             isPlaying = false
             updateNowPlaying(isPlaying: false)
             return
@@ -172,8 +266,55 @@ final class CarPlayPlaybackManager {
         nextChapter()
     }
 
+    /// The chapter can't be played, or stopped halfway: usually one that isn't downloaded, with
+    /// no connection. Goes on to the next one that can, as Android Auto does. The one left
+    /// behind is not marked as heard in its plan.
+    private func chapterFailed(_ item: AVPlayerItem, error: Error?) {
+        guard let catalog = currentCatalog, item === player?.currentItem else { return }
+        failuresInARow += 1
+        let offline = Self.isConnectionError(error ?? item.error)
+        guard isPlaying, failuresInARow <= Self.maxFailuresInARow,
+              let next = catalog.nextPlayable(after: index, in: items, offline: offline) else {
+            isPlaying = false
+            player?.pause()
+            updateNowPlaying(isPlaying: false)
+            return
+        }
+        play(items: items, startIndex: next, catalog: catalog)
+    }
+
+    /// AVFoundation wraps the network's error in its own.
+    private static func isConnectionError(_ error: Error?) -> Bool {
+        var current = error as NSError?
+        while let found = current {
+            if found.domain == NSURLErrorDomain { return true }
+            current = found.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
+
+    /// Where the current chapter is or, until it is loaded, where it will start.
+    private var position: Double {
+        if startAt > 0 { return startAt }
+        let seconds = player.map { CMTimeGetSeconds($0.currentTime()) } ?? 0
+        return seconds.isFinite ? max(0, seconds) : 0
+    }
+
+    /// Remembers the chapter and its position, for "Continue" and the play button to go on from
+    /// there after the app was closed.
+    private func saveLast(seconds: Double? = nil) {
+        guard let item = currentItem else { return }
+        lastSavedAt = Date()
+        currentCatalog?.writeLast(item, seconds: seconds ?? position)
+        let key = "\(item.book.index):\(item.chapter):\(item.plan?.day ?? 0):\(item.plan?.planId ?? "")"
+        guard key != lastSavedItem else { return }
+        lastSavedItem = key
+        onLastChanged?()
+    }
+
     func previousChapter() {
         guard let catalog = currentCatalog, index > 0 else { return }
+        failuresInARow = 0
         play(items: items, startIndex: index - 1, catalog: catalog)
     }
 
@@ -227,7 +368,7 @@ final class CarPlayPlaybackManager {
             }
             let target = CMTime(seconds: posEvent.positionTime, preferredTimescale: 600)
             Task { @MainActor in
-                self?.player?.seek(to: target)
+                self?.seek(to: target)
                 self?.updateNowPlaying(isPlaying: (self?.player?.rate ?? 0) > 0)
             }
             return .success
@@ -245,13 +386,39 @@ final class CarPlayPlaybackManager {
             }
         }
 
+        failureObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] note in
+            let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            Task { @MainActor in
+                self?.chapterFailed(item, error: error)
+            }
+        }
+
+        statusObserver = item.observe(\.status) { [weak self] item, _ in
+            Task { @MainActor in
+                guard let self, item === self.player?.currentItem else { return }
+                switch item.status {
+                case .failed: self.chapterFailed(item, error: item.error)
+                case .readyToPlay: self.chapterReady()
+                default: break
+                }
+            }
+        }
+
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 1, preferredTimescale: 2),
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.updateNowPlaying(isPlaying: (self.player?.rate ?? 0) > 0)
+                let playing = (self.player?.rate ?? 0) > 0
+                self.updateNowPlaying(isPlaying: playing)
+                if playing, self.position > 0, Date().timeIntervalSince(self.lastSavedAt) >= Self.saveLastEvery {
+                    self.saveLast()
+                }
             }
         }
     }
@@ -261,6 +428,12 @@ final class CarPlayPlaybackManager {
             NotificationCenter.default.removeObserver(endObserver)
             self.endObserver = nil
         }
+        if let failureObserver {
+            NotificationCenter.default.removeObserver(failureObserver)
+            self.failureObserver = nil
+        }
+        statusObserver?.invalidate()
+        statusObserver = nil
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
             self.timeObserver = nil

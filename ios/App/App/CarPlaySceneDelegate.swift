@@ -10,6 +10,9 @@ import UIKit
 final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     private var interfaceController: CPInterfaceController?
     private var plansTab: CPListTemplate?
+    private var homeTab: CPListTemplate?
+    /// What "Continue" shows, to rebuild the tab only when it changes.
+    private var homeResume: String?
     /// The open plan's days, to show a chapter as soon as it is heard.
     private var openPlan: (id: String, template: CPListTemplate)?
 
@@ -19,7 +22,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     ) {
         Task { @MainActor in
             self.interfaceController = interfaceController
-            CarPlayPlaybackManager.shared.onPlanProgress = { [weak self] in self?.refreshPlans() }
+            CarPlayPlaybackManager.shared.onPlanProgress = { [weak self] in
+                self?.refreshPlans()
+                self?.refreshHome()
+            }
+            CarPlayPlaybackManager.shared.onLastChanged = { [weak self] in self?.refreshHome() }
+            CarPlayPlaybackManager.shared.carConnected()
             let root = self.buildRootTabBar()
             try? await interfaceController.setRootTemplate(root, animated: false)
         }
@@ -33,14 +41,19 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             self.interfaceController = nil
             self.plansTab = nil
             self.openPlan = nil
+            self.homeTab = nil
             CarPlayPlaybackManager.shared.onPlanProgress = nil
+            CarPlayPlaybackManager.shared.onLastChanged = nil
+            CarPlayPlaybackManager.shared.carDisconnected()
         }
     }
 
     private func buildRootTabBar() -> CPTabBarTemplate {
         let catalog = CarPlayBibleCatalog.load()
 
-        let homeTab = buildHomeTemplate(catalog: catalog)
+        let homeTab = CPListTemplate(title: CarPlayBibleCatalog.artistName, sections: homeSections(catalog: catalog))
+        self.homeTab = homeTab
+        homeResume = resumeText(catalog: catalog)
         homeTab.tabTitle = catalog.labels.home
         homeTab.tabImage = UIImage(systemName: "book.fill")
 
@@ -133,8 +146,25 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
               let chosen = plan.days.first(where: { $0.day == day }) else { return }
         let queue = catalog.queue(for: plan, day: chosen)
         guard !queue.items.isEmpty else { return }
-        CarPlayPlaybackManager.shared.play(items: queue.items, startIndex: queue.start, catalog: catalog)
+        CarPlayPlaybackManager.shared.play(queue, catalog: catalog)
         showNowPlaying()
+    }
+
+    /// The chapter "Continue" starts at and, in a plan, the plan and the day.
+    private func resumeText(catalog: CarPlayBibleCatalog) -> String? {
+        guard let queue = catalog.resumeQueue() else { return nil }
+        let item = queue.items[queue.start]
+        let chapter = "\(item.book.name) \(item.chapter)"
+        guard let plan = item.plan else { return chapter }
+        return "\(chapter)\n\(plan.title) · \(catalog.labels.dayName(plan.day))"
+    }
+
+    private func refreshHome() {
+        let catalog = CarPlayBibleCatalog.load()
+        let resume = resumeText(catalog: catalog)
+        guard let homeTab, resume != homeResume else { return }
+        homeResume = resume
+        homeTab.updateSections(homeSections(catalog: catalog))
     }
 
     private func refreshPlans() {
@@ -145,17 +175,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
     }
 
-    private func buildHomeTemplate(catalog: CarPlayBibleCatalog) -> CPListTemplate {
+    private func homeSections(catalog: CarPlayBibleCatalog) -> [CPListSection] {
         var sections: [CPListSection] = []
 
-        if let last = catalog.lastPlayed,
-           let book = catalog.book(at: last.bookIdx),
-           last.chapter >= 1, last.chapter <= book.chapters {
-            let label = last.title.isEmpty ? "\(book.name) \(last.chapter)" : last.title
-            let item = CPListItem(text: label, detailText: catalog.labels.resumeHint)
+        if let resume = resumeText(catalog: catalog) {
+            let lines = resume.split(separator: "\n", maxSplits: 1).map(String.init)
+            let item = CPListItem(text: lines[0], detailText: lines.count > 1 ? lines[1] : catalog.labels.resumeHint)
             item.handler = { [weak self] _, completion in
                 Task { @MainActor in
-                    self?.startPlayback(book: book, chapter: last.chapter, catalog: catalog)
+                    // Read again: something else may have been heard since the list was built.
+                    if CarPlayPlaybackManager.shared.resumeLast() { self?.showNowPlaying() }
                     completion()
                 }
             }
@@ -189,7 +218,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             sections.append(CPListSection(items: items, header: catalog.labels.downloaded, sectionIndexTitle: nil))
         }
 
-        return CPListTemplate(title: CarPlayBibleCatalog.artistName, sections: sections)
+        return sections
     }
 
     private func buildBookListTemplate(
@@ -229,8 +258,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     private func startPlayback(book: CarPlayBibleCatalog.Book, chapter: Int, catalog: CarPlayBibleCatalog) {
-        let queue = catalog.queue(for: book, chapter: chapter)
-        CarPlayPlaybackManager.shared.play(items: queue.items, startIndex: queue.start, catalog: catalog)
+        CarPlayPlaybackManager.shared.play(catalog.queue(for: book, chapter: chapter), catalog: catalog)
         showNowPlaying()
     }
 
